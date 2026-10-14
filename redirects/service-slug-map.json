@@ -1,0 +1,13 @@
+{
+  "website-creation": "/services/website-development",
+  "website-creation-offline": "/services/website-creation-offline",
+  "website-maintenance": "/services/maintenance-support",
+  "website-maintenance-offline": "/services/website-maintenance-offline",
+  "automation-systems": "/services/automation-systems",
+  "workflow-automation": "/services/workflow-automation",
+  "media-management": "/services/social-media-management",
+  "media-marketing": "/services/social-media-management",
+  "web-app-development": "/services/website-development",
+  "rental": "/services/rental-services",
+  "rentals": "/services/rental-services"
+}
