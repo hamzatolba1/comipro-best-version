@@ -30,3 +30,11 @@ npm run test:header
 If necessary set `BROWSER_EXECUTABLE` to an installed Chromium executable or install Chromium through Playwright.
 
 Uploading to GitHub does not apply Supabase migrations, grant website admin access or replace the Vercel production deployment. Follow the backend rollout guide for those separate steps.
+
+## Upload and Preview Status
+
+The repository `https://github.com/hamzatolba1/comipro-best-version` is confirmed private, with all 214 project files uploaded on `main`. Only `.env.example` is present; actual environment files, dependency directories and build output are absent. GitHub CI passed for the implementation commit.
+
+The updated local website runs at `http://localhost:3007/`. The attempted Vercel preview `dpl_9ZBiQp9cz3JQPhLUpjyb97UtDbRw` was BLOCKED: its commit author does not have permission to create deployments for the existing project. No production deployment was replaced.
+
+An authorized operator must verify that GitHub user `hamzatolba1` is associated with the appropriate Vercel account and has project/team deployment access. Preserve existing account connections and keep the repository private; do not change author identity or disable access checks to bypass the restriction. See [Vercel's collaboration troubleshooting](https://vercel.com/docs/deployments/troubleshoot-project-collaboration).
