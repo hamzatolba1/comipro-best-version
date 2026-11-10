@@ -15,7 +15,7 @@ export const memberStatuses = [
   "rejected",
   "suspended",
 ] as const;
-export type RecruitmentLanguage = "ar" | "fr";
+export type RecruitmentLanguage = "ar" | "en" | "fr";
 const text = (min: number, max: number) =>
   z
     .string()
@@ -36,7 +36,7 @@ export const leadSchema = z
     country: text(2, 100),
     email: z.union([z.literal(""), z.email().max(254)]).optional(),
     consent: z.literal(true),
-    language: z.enum(["ar", "fr"]),
+    language: z.enum(["ar", "en", "fr"]),
   })
   .strict();
 export const registrationSchema = z
@@ -56,10 +56,12 @@ export const registrationSchema = z
     membership_number: z
       .string()
       .trim()
-      .toUpperCase()
-      .regex(/^[A-Z0-9-]{3,40}$/),
+      .max(40)
+      .refine((value) => value === "" || /^[A-Z0-9-]{3,40}$/i.test(value))
+      .transform((value) => value.toUpperCase())
+      .default(""),
     password: z.string().min(12).max(128),
-    language: z.enum(["ar", "fr"]),
+    language: z.enum(["ar", "en", "fr"]),
   })
   .strict();
 export function youtubeId(value: string) {
@@ -83,15 +85,83 @@ export function youtubeId(value: string) {
     return null;
   }
 }
-const localized = z.object({ ar: text(2, 3000), fr: text(2, 3000) });
+export function promotionVideoEmbedUrl(value: string) {
+  try {
+    const url = new URL(value.trim());
+    if (url.protocol !== "https:") return null;
+    const host = url.hostname.toLowerCase();
+    const videoId = youtubeId(value);
+    if (videoId) return `https://www.youtube-nocookie.com/embed/${videoId}`;
+    if (!["vimeo.com", "www.vimeo.com", "player.vimeo.com"].includes(host))
+      return null;
+    const id = url.pathname.match(/^\/(?:video\/)?([0-9]{6,12})\/?$/)?.[1];
+    return id ? `https://player.vimeo.com/video/${id}` : null;
+  } catch {
+    return null;
+  }
+}
+export const memberPromotionCreateSchema = z
+  .object({
+    media_kind: z.enum(["image", "video"]),
+    storage_path: z.string().max(140).optional(),
+    external_url: z.string().url().max(500).optional(),
+    caption: z.string().trim().max(160).default(""),
+  })
+  .strict()
+  .refine(
+    (value) =>
+      (value.storage_path ? 1 : 0) + (value.external_url ? 1 : 0) === 1,
+    { path: ["storage_path"] },
+  )
+  .refine(
+    (value) =>
+      value.media_kind === "image"
+        ? !!value.storage_path && !value.external_url
+        : value.external_url
+          ? !!promotionVideoEmbedUrl(value.external_url)
+          : !!value.storage_path,
+    { path: ["media_kind"] },
+  );
+export const memberPromotionUpdateSchema = z
+  .object({
+    id: z.uuid(),
+    caption: z.string().trim().max(160).optional(),
+    is_enabled: z.boolean().optional(),
+    is_published: z.boolean().optional(),
+    is_presentation: z.boolean().optional(),
+    sort_order: z.number().int().min(0).max(1000).optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).some((key) => key !== "id"), {
+    path: ["id"],
+  });
+export type MemberPromotionKind = "image" | "video";
+export type PublicMemberPromotion = {
+  id: string;
+  media_kind: MemberPromotionKind;
+  url: string;
+  embed_url: string | null;
+  caption: string;
+  is_presentation: boolean;
+  sort_order: number;
+};
+
+export function localizedRecruitmentValue(
+  value: { ar: string; en?: string; fr: string },
+  language: RecruitmentLanguage,
+) {
+  return value[language] || value.fr;
+}
+
+const localized = z.object({
+  ar: text(2, 3000),
+  en: text(2, 3000).optional(),
+  fr: text(2, 3000),
+});
 export const settingsSchema = z
   .object({
     published: z.boolean(),
     platform_name: text(2, 80),
-    video_url: z
-      .string()
-      .max(500)
-      .refine((v) => !v || !!youtubeId(v)),
     viewing_threshold: z.number().min(0).max(100),
     allow_fallback: z.boolean(),
     image_url: z.union([
@@ -122,10 +192,7 @@ export const settingsSchema = z
       both: localized,
     }),
   })
-  .strict()
-  .refine((v) => !v.published || !!youtubeId(v.video_url), {
-    path: ["video_url"],
-  });
+  .strict();
 export type RecruitmentSettings = z.infer<typeof settingsSchema>;
 export type Member = {
   user_id: string;
@@ -134,7 +201,7 @@ export type Member = {
   city: string;
   phone: string;
   email: string;
-  membership_number: string;
+  membership_number: string | null;
   status: (typeof memberStatuses)[number];
   referral_slug: string;
   created_at: string;

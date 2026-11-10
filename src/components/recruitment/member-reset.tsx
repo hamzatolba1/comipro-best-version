@@ -59,9 +59,7 @@ export function MemberPasswordReset() {
           </RField>
           <RField
             label={
-              language === "ar"
-                ? "تأكيد كلمة المرور"
-                : "Confirmer le mot de passe"
+              { en: "Confirm password", fr: "Confirmer le mot de passe", ar: "تأكيد كلمة المرور" }[language]
             }
           >
             <input

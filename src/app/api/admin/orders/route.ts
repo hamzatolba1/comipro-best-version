@@ -1,4 +1,4 @@
-import { logAdminActivity, requireAdminApi } from "@/lib/auth/server";
+import { requireAdminApi } from "@/lib/auth/server";
 import {
   canTransitionOrder,
   isOrderStatus,
@@ -7,6 +7,16 @@ import {
 import { cleanText } from "@/lib/validation/shared";
 import { NextResponse } from "next/server";
 import { assertSameOrigin } from "@/lib/security/request-guards";
+import { z } from "zod";
+import { readJsonBody, jsonBodyErrorResponse } from "@/lib/security/json-body";
+
+const transitionSchema = z.object({
+  orderId: z.uuid(),
+  status: z.string().refine(isOrderStatus),
+  expectedStatus: z.string().refine(isOrderStatus).optional(),
+  note: z.string().trim().max(1000).optional(),
+  visibleToClient: z.boolean().optional(),
+});
 
 export async function GET(request: Request) {
   const session = await requireAdminApi();
@@ -28,14 +38,20 @@ export async function GET(request: Request) {
   const limit = Number.isFinite(requestedLimit)
     ? Math.max(1, Math.min(Math.floor(requestedLimit), 100))
     : 50;
+  const page = Math.min(
+    100000,
+    Math.max(1, Math.floor(Number(searchParams.get("page")) || 1)),
+  );
 
   let query = session.supabase
     .from("orders")
     .select(
       "id, user_id, order_reference, service_title, service_slug, service_type, country, city, requirements, status, payment_method, payment_status, payment_proof_url, created_at, updated_at",
+      { count: "exact" },
     )
     .order("created_at", { ascending: false })
-    .limit(limit);
+    .order("id")
+    .range((page - 1) * limit, page * limit - 1);
 
   if (status && isOrderStatus(status)) {
     query = query.eq("status", status);
@@ -47,12 +63,18 @@ export async function GET(request: Request) {
     );
   }
 
-  const { data, error } = await query;
+  const { data, error, count } = await query;
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json(
+      { error: "Could not load orders." },
+      { status: 500 },
+    );
   }
 
-  return NextResponse.json({ orders: data ?? [] });
+  return NextResponse.json(
+    { orders: data ?? [], total: count ?? 0 },
+    { headers: { "Cache-Control": "private, no-store" } },
+  );
 }
 
 export async function PATCH(request: Request) {
@@ -66,12 +88,18 @@ export async function PATCH(request: Request) {
     );
   }
 
-  const body = (await request.json()) as {
-    orderId?: string;
-    status?: string;
-    note?: string;
-    visibleToClient?: boolean;
-  };
+  let body;
+  try {
+    const parsed = transitionSchema.safeParse(await readJsonBody(request));
+    if (!parsed.success)
+      return NextResponse.json(
+        { error: "Valid order, status and note are required." },
+        { status: 400 },
+      );
+    body = parsed.data;
+  } catch (error) {
+    return jsonBodyErrorResponse(error);
+  }
 
   if (!body.orderId || !isOrderStatus(body.status)) {
     return NextResponse.json(
@@ -87,13 +115,16 @@ export async function PATCH(request: Request) {
     .single();
 
   if (loadError || !currentOrder) {
-    return NextResponse.json(
-      { error: loadError?.message ?? "Order not found." },
-      { status: 404 },
-    );
+    return NextResponse.json({ error: "Order not found." }, { status: 404 });
   }
 
   const fromStatus = currentOrder.status as OrderStatus;
+  if (body.expectedStatus && body.expectedStatus !== fromStatus) {
+    return NextResponse.json(
+      { error: "This order changed. Refresh before updating it." },
+      { status: 409 },
+    );
+  }
   if (
     !isOrderStatus(fromStatus) ||
     !canTransitionOrder(fromStatus, body.status)
@@ -106,42 +137,29 @@ export async function PATCH(request: Request) {
     );
   }
 
-  const { data: order, error: updateError } = await session.supabase
-    .from("orders")
-    .update({ status: body.status, updated_at: new Date().toISOString() })
-    .eq("id", body.orderId)
-    .eq("status", currentOrder.status)
-    .select("id, user_id, service_title, status, updated_at")
-    .single();
+  const { data: order, error: updateError } = await session.supabase.rpc(
+    "transition_order",
+    {
+      target: body.orderId,
+      expected_state: currentOrder.status,
+      next_state: body.status,
+      details: cleanText(body.note, 1000),
+      client_visible: body.visibleToClient ?? true,
+    },
+  );
 
   if (updateError) {
-    return NextResponse.json({ error: updateError.message }, { status: 500 });
+    const conflict =
+      updateError.code === "40001" || updateError.code === "22023";
+    return NextResponse.json(
+      {
+        error: conflict
+          ? "This order changed. Refresh before updating it."
+          : "Could not update this order.",
+      },
+      { status: conflict ? 409 : 500 },
+    );
   }
-
-  await session.supabase.from("order_events").insert({
-    order_id: body.orderId,
-    actor_id: session.user.id,
-    event_type: "status_changed",
-    from_status: currentOrder.status,
-    to_status: body.status,
-    note: cleanText(body.note, 1000) || null,
-    visible_to_client: body.visibleToClient ?? true,
-  });
-
-  await session.supabase.from("notifications").insert({
-    user_id: currentOrder.user_id,
-    audience: "client",
-    type: "order_status",
-    title: "Order status updated",
-    body: `${currentOrder.service_title ?? "Your order"} is now ${body.status.replace("_", " ")}.`,
-    href: "/dashboard/orders",
-    metadata: { order_id: body.orderId, status: body.status },
-  });
-
-  await logAdminActivity("order.status_update", "order", body.orderId, {
-    from: currentOrder.status,
-    to: body.status,
-  });
 
   return NextResponse.json({ order });
 }

@@ -3,6 +3,7 @@ import React from "react";
 import Link from "next/link";
 import { useLanguage } from "@/i18n/language-context";
 import { recruitmentText } from "@/lib/recruitment/content";
+import { workflowNames } from "@/lib/recruitment/membership";
 import type {
   RecruitmentLanguage,
   RecruitmentSettings,
@@ -20,7 +21,7 @@ import {
 
 export function useRecruitmentLanguage() {
   const context = useLanguage();
-  const language: RecruitmentLanguage = context.language === "ar" ? "ar" : "fr";
+  const language: RecruitmentLanguage = context.language;
   return {
     language,
     setLanguage: context.setLanguage,
@@ -44,7 +45,6 @@ export async function recruitmentRequest(
   return data;
 }
 export function RecruitmentFrame({
-  settings,
   children,
 }: {
   settings: RecruitmentSettings;
@@ -76,22 +76,22 @@ export function RecruitmentFrame({
           <Link href="/recruitment" className="flex min-w-0 items-center gap-3">
             <BrandLogo compact />
             <span className="text-base font-bold sm:text-lg">
-              {settings.platform_name}
+              {workflowNames[language].members}
             </span>
           </Link>
           <div className="flex items-center gap-2">
             <div
               className="flex rounded-md border border-border p-1"
-              aria-label="Language"
+              aria-label={t.language}
             >
-              {(["fr", "ar"] as const).map((lang) => (
+              {(["en", "fr", "ar"] as const).map((lang) => (
                 <button
                   key={lang}
                   onClick={() => setLanguage(lang)}
                   aria-pressed={lang === language}
                   className={`min-h-9 px-3 text-sm ${lang === language ? "rounded bg-muted font-bold" : "text-muted-foreground"}`}
                 >
-                  {lang === "ar" ? "العربية" : "FR"}
+                  {{ en: "EN", fr: "FR", ar: "العربية" }[lang]}
                 </button>
               ))}
             </div>
@@ -124,6 +124,8 @@ export function RecruitmentFrame({
         <div className="mx-auto flex max-w-7xl flex-wrap justify-between gap-4">
           <p>{t.independent}</p>
           <div className="flex flex-wrap gap-5">
+            <Link href="/">COMIPRO</Link>
+            <Link href="/recrutement">{workflowNames[language].careers}</Link>
             <Link href="/recruitment/privacy">{t.privacy}</Link>
             <Link href="/recruitment/login">{t.login}</Link>
             <Link href="/recruitment/register">{t.register}</Link>

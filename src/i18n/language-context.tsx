@@ -1,13 +1,8 @@
 "use client";
 
-import React, {
-  createContext,
-  useContext,
-  useSyncExternalStore,
-  useEffect,
-} from "react";
-import { dictionaries, Language, Dictionary } from "./dictionaries";
-import {useHydrated} from "@/lib/use-hydrated";
+import React, { createContext, useContext, useEffect, useSyncExternalStore } from "react";
+import { dictionaries, type Dictionary, type Language } from "./dictionaries";
+import { DEFAULT_LANGUAGE, isLanguage, LANGUAGE_COOKIE, languageDirection } from "./locale";
 
 type LanguageContextType = {
   language: Language;
@@ -16,70 +11,26 @@ type LanguageContextType = {
 };
 
 const LanguageContext = createContext<LanguageContextType>({
-  language: "en",
+  language: DEFAULT_LANGUAGE,
   setLanguage: () => {},
-  t: dictionaries["en"],
+  t: dictionaries[DEFAULT_LANGUAGE],
 });
 
-function applyLang(lang: Language) {
-  if (lang === "ar") {
-    document.documentElement.dir = "rtl";
-    document.documentElement.lang = "ar";
-  } else if (lang === "fr") {
-    document.documentElement.dir = "ltr";
-    document.documentElement.lang = "fr";
-  } else {
-    document.documentElement.dir = "ltr";
-    document.documentElement.lang = "en";
-  }
+function applyLanguage(language: Language) {
+  document.documentElement.lang = language;
+  document.documentElement.dir = languageDirection(language);
 }
 
-export function LanguageProvider({ children }: { children: React.ReactNode }) {
-  const language = useSyncExternalStore(
-    subscribeLanguage,
-    getStoredLanguage,
-    () => "en" as Language,
-  );
-
-  const handleSetLanguage = (lang: Language) => {
-    fallbackLanguage = lang;
-    try {
-      localStorage.setItem("comipro-lang", lang);
-    } catch {
-      /* Retain the session preference when persistent storage is unavailable. */
-    }
-    window.dispatchEvent(new Event("comipro-language"));
-    applyLang(lang);
-  };
-
-  useEffect(() => {
-    applyLang(language);
-  }, [language]);
-
-  const value = {
-    language,
-    setLanguage: handleSetLanguage,
-    t: dictionaries[language],
-  };
-
-  return (
-    <LanguageContext.Provider value={value}>
-      {children}
-    </LanguageContext.Provider>
-  );
+function getStoredLanguage(fallback: Language): Language {
+  const cookieValue = document.cookie
+    .split(";")
+    .map((cookie) => cookie.trim())
+    .find((cookie) => cookie.startsWith(`${LANGUAGE_COOKIE}=`))
+    ?.slice(LANGUAGE_COOKIE.length + 1);
+  if (isLanguage(cookieValue)) return cookieValue;
+  return fallback;
 }
 
-let fallbackLanguage: Language = "en";
-function getStoredLanguage(): Language {
-  try {
-    const saved = localStorage.getItem("comipro-lang");
-    return saved === "fr" || saved === "ar" || saved === "en"
-      ? saved
-      : fallbackLanguage;
-  } catch {
-    return fallbackLanguage;
-  }
-}
 function subscribeLanguage(listener: () => void) {
   window.addEventListener("storage", listener);
   window.addEventListener("comipro-language", listener);
@@ -89,9 +40,56 @@ function subscribeLanguage(listener: () => void) {
   };
 }
 
+export function LanguageProvider({
+  children,
+  initialLanguage = DEFAULT_LANGUAGE,
+}: {
+  children: React.ReactNode;
+  initialLanguage?: Language;
+}) {
+  const language = useSyncExternalStore(
+    subscribeLanguage,
+    () => getStoredLanguage(initialLanguage),
+    () => initialLanguage,
+  );
+
+  const setLanguage = (nextLanguage: Language) => {
+    try {
+      localStorage.setItem(LANGUAGE_COOKIE, nextLanguage);
+    } catch {
+      // The cookie still provides persistence when local storage is unavailable.
+    }
+    const secure = window.location.protocol === "https:" ? "; Secure" : "";
+    document.cookie = `${LANGUAGE_COOKIE}=${nextLanguage}; Path=/; Max-Age=31536000; SameSite=Lax${secure}`;
+    applyLanguage(nextLanguage);
+    window.dispatchEvent(new Event("comipro-language"));
+  };
+
+  useEffect(() => {
+    applyLanguage(language);
+    const hasLocaleCookie = document.cookie
+      .split(";")
+      .some((cookie) => cookie.trim().startsWith(`${LANGUAGE_COOKIE}=`));
+    if (hasLocaleCookie) return;
+
+    try {
+      const legacyLanguage = localStorage.getItem(LANGUAGE_COOKIE);
+      if (!isLanguage(legacyLanguage)) return;
+      const secure = window.location.protocol === "https:" ? "; Secure" : "";
+      document.cookie = `${LANGUAGE_COOKIE}=${legacyLanguage}; Path=/; Max-Age=31536000; SameSite=Lax${secure}`;
+      window.dispatchEvent(new Event("comipro-language"));
+    } catch {
+      // The French default remains available when browser storage is disabled.
+    }
+  }, [language]);
+
+  return (
+    <LanguageContext.Provider value={{ language, setLanguage, t: dictionaries[language] }}>
+      {children}
+    </LanguageContext.Provider>
+  );
+}
+
 export function useLanguage() {
-  const context=useContext(LanguageContext);
-  const hydrated=useHydrated();
-  // Streamed boundaries must hydrate with the same locale used for their server HTML.
-  return hydrated ? context : {...context,language:"en" as Language,t:dictionaries.en};
+  return useContext(LanguageContext);
 }

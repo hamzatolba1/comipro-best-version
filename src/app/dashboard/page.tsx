@@ -1,10 +1,13 @@
 "use client";
 
 import { createClient } from "@/lib/supabase/client";
-import { Package, Clock, CheckCircle2, FileText, ArrowUpRight, LogOut, PlusCircle, UserCircle } from "lucide-react";
+import { Package, Clock, CheckCircle2, FileText, ArrowUpRight, LogOut, PlusCircle, UserCircle, LockKeyhole } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import React, { useEffect, useMemo, useState } from "react";
+import { useLanguage } from "@/i18n/language-context";
+import { dashboardText } from "@/i18n/dashboard";
+import { authText } from "@/i18n/auth";
 
 // ----- Types -----
 type Order = {
@@ -72,22 +75,17 @@ function OrdersSkeleton() {
 }
 
 // ----- Status badge -----
-function StatusBadge({ status }: { status: string }) {
+function StatusBadge({ status, language }: { status: string; language: "en" | "fr" | "ar" }) {
     const config: Record<string, string> = {
         pending: "bg-yellow-100 text-yellow-700 dark:bg-yellow-500/20 dark:text-yellow-300",
         in_progress: "bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300",
         completed: "bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-300",
         cancelled: "bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300",
     };
-    const label: Record<string, string> = {
-        pending: "Pending",
-        in_progress: "In Progress",
-        completed: "Completed",
-        cancelled: "Cancelled",
-    };
+    const labels = dashboardText[language].statuses;
     return (
         <span className={`px-3 py-1 rounded-full text-xs font-semibold ${config[status] ?? config.pending}`}>
-            {label[status] ?? status}
+            {labels[status as keyof typeof labels] ?? status}
         </span>
     );
 }
@@ -96,6 +94,9 @@ function StatusBadge({ status }: { status: string }) {
 export default function DashboardOverview() {
     const supabase = useMemo(() => createClient(), []);
     const router = useRouter();
+    const { language } = useLanguage();
+    const t = dashboardText[language];
+    const dateLocale = language === "fr" ? "fr-FR" : language === "ar" ? "ar" : "en-US";
     const [userName, setUserName] = useState<string>("");
     const [userServices, setUserServices] = useState<UserService[]>([]);
     const [stats, setStats] = useState<Stats | null>(null);
@@ -208,20 +209,23 @@ export default function DashboardOverview() {
                         </>
                     ) : (
                         <>
-                            <h1 className="text-3xl font-bold mb-2">Welcome, {userName} 👋</h1>
-                            <p className="text-muted-foreground">Here is an overview of your active projects and orders.</p>
+                            <h1 className="mb-2 text-3xl font-bold">{t.welcome(userName)} 👋</h1>
+                            <p className="text-muted-foreground">{t.overview}</p>
                         </>
                     )}
                 </div>
                 {!loading && (
                     <div className="flex flex-wrap items-center gap-3">
                         <Link href="/dashboard/profile" className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-[#1D2027] border border-border/40 hover:bg-zinc-50 dark:hover:bg-zinc-800/50 rounded-xl text-sm font-semibold transition-all">
-                            <UserCircle className="w-4 h-4" /> Edit Profile
+                            <UserCircle className="w-4 h-4" /> {t.editProfile}
+                        </Link>
+                        <Link href="/forgot-password" className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-[#1D2027] border border-border/40 hover:bg-zinc-50 dark:hover:bg-zinc-800/50 rounded-xl text-sm font-semibold transition-all">
+                            <LockKeyhole className="w-4 h-4" /> {authText[language].forgot}
                         </Link>
                         <Link href="/dashboard/services/create" className="flex items-center gap-2 px-4 py-2 bg-corporate-green hover:bg-corporate-green-hover text-white rounded-xl text-sm font-semibold transition-all">
-                            <PlusCircle className="w-4 h-4" /> New Service
+                            <PlusCircle className="w-4 h-4" /> {t.newService}
                         </Link>
-                        <button onClick={handleLogout} className="flex items-center gap-2 px-4 py-2 text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-xl text-sm font-semibold transition-all">
+                        <button aria-label={t.logout} onClick={handleLogout} className="flex items-center gap-2 px-4 py-2 text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-xl text-sm font-semibold transition-all">
                             <LogOut className="w-4 h-4" />
                         </button>
                     </div>
@@ -239,7 +243,7 @@ export default function DashboardOverview() {
                         </div>
                         <div className="mt-auto">
                             <h3 className="text-3xl font-bold">{stats?.total ?? 0}</h3>
-                            <p className="text-sm text-muted-foreground font-medium mt-1">Total Orders</p>
+                            <p className="text-sm text-muted-foreground font-medium mt-1">{t.totalOrders}</p>
                         </div>
                     </div>
 
@@ -249,7 +253,7 @@ export default function DashboardOverview() {
                         </div>
                         <div className="mt-auto">
                             <h3 className="text-3xl font-bold">{stats?.inProgress ?? 0}</h3>
-                            <p className="text-sm text-muted-foreground font-medium mt-1">In Progress</p>
+                            <p className="text-sm text-muted-foreground font-medium mt-1">{t.inProgress}</p>
                         </div>
                     </div>
 
@@ -259,7 +263,7 @@ export default function DashboardOverview() {
                         </div>
                         <div className="mt-auto">
                             <h3 className="text-3xl font-bold">{stats?.completed ?? 0}</h3>
-                            <p className="text-sm text-muted-foreground font-medium mt-1">Completed</p>
+                            <p className="text-sm text-muted-foreground font-medium mt-1">{t.completed}</p>
                         </div>
                     </div>
 
@@ -269,7 +273,7 @@ export default function DashboardOverview() {
                         </div>
                         <div className="mt-auto">
                             <h3 className="text-3xl font-bold">{stats?.unread ?? 0}</h3>
-                            <p className="text-sm text-muted-foreground font-medium mt-1">Unread Messages</p>
+                            <p className="text-sm text-muted-foreground font-medium mt-1">{t.unreadMessages}</p>
                         </div>
                     </div>
                 </div>
@@ -278,9 +282,9 @@ export default function DashboardOverview() {
             {/* Recent Orders */}
             <div className="bg-white dark:bg-[#1D2027] p-8 rounded-3xl border border-border/40 shadow-sm">
                 <div className="flex items-center justify-between mb-8">
-                    <h2 className="text-xl font-bold">Recent Orders</h2>
+                    <h2 className="text-xl font-bold">{t.recentOrders}</h2>
                     <Link href="/dashboard/orders" className="text-sm font-semibold text-corporate-green hover:underline inline-flex items-center gap-1">
-                        View All <ArrowUpRight className="w-4 h-4" />
+                        {t.viewAll} <ArrowUpRight className={`w-4 h-4 ${language === "ar" ? "rotate-180" : ""}`} />
                     </Link>
                 </div>
 
@@ -296,25 +300,25 @@ export default function DashboardOverview() {
                                         {service?.image_url ? (
                                             <img
                                                 src={service.image_url}
-                                                alt={service.title ?? "Service"}
+                                                alt={service.title ?? t.servicesLabel}
                                                 className="w-16 h-16 rounded-lg object-cover flex-shrink-0"
                                             />
                                         ) : (
                                             <div className="w-16 h-16 rounded-lg bg-muted flex-shrink-0" />
                                         )}
                                         <div>
-                                            <h4 className="font-bold text-sm">{service?.title ?? "Service"}</h4>
+                                            <h4 className="font-bold text-sm">{service?.title ?? t.servicesLabel}</h4>
                                             <p className="text-xs text-muted-foreground mt-1">
-                                                Ordered on {new Date(order.created_at).toLocaleDateString("en-US", {
+                                                {t.orderedOn(new Date(order.created_at).toLocaleDateString(dateLocale, {
                                                     year: "numeric",
                                                     month: "long",
                                                     day: "numeric",
-                                                })}
+                                                }))}
                                             </p>
                                         </div>
                                     </div>
                                     <div className="mt-4 sm:mt-0 flex items-center justify-between sm:justify-end gap-4">
-                                        <StatusBadge status={order.status} />
+                                        <StatusBadge status={order.status} language={language} />
                                         <Link href="/dashboard/orders" className="p-2 hover:bg-black/5 dark:hover:bg-white/5 rounded-lg transition-colors">
                                             <ArrowUpRight className="w-4 h-4 text-muted-foreground" />
                                         </Link>
@@ -326,13 +330,13 @@ export default function DashboardOverview() {
                 ) : (
                     <div className="text-center py-12">
                         <Package className="w-12 h-12 text-muted-foreground/40 mx-auto mb-4" />
-                        <p className="text-muted-foreground font-medium">No orders yet</p>
-                        <p className="text-sm text-muted-foreground/70 mb-6">Browse our services and place your first order.</p>
+                        <p className="text-muted-foreground font-medium">{t.noOrders}</p>
+                        <p className="mb-6 text-sm text-muted-foreground/70">{t.firstOrder}</p>
                         <Link
                             href="/services"
                             className="inline-flex items-center gap-2 px-6 py-3 bg-corporate-green hover:bg-corporate-green-hover text-white rounded-xl font-semibold transition-all"
                         >
-                            Browse Services <ArrowUpRight className="w-4 h-4" />
+                            {t.browseServices} <ArrowUpRight className={`w-4 h-4 ${language === "ar" ? "rotate-180" : ""}`} />
                         </Link>
                     </div>
                 )}
@@ -341,9 +345,9 @@ export default function DashboardOverview() {
             {/* My Services Section */}
             <div className="bg-white dark:bg-[#1D2027] p-8 rounded-3xl border border-border/40 shadow-sm">
                 <div className="flex items-center justify-between mb-8">
-                    <h2 className="text-xl font-bold">My Services</h2>
+                    <h2 className="text-xl font-bold">{t.myServices}</h2>
                     <Link href="/dashboard/services" className="text-sm font-semibold text-corporate-green hover:underline inline-flex items-center gap-1">
-                        View All <ArrowUpRight className="w-4 h-4" />
+                        {t.viewAll} <ArrowUpRight className={`w-4 h-4 ${language === "ar" ? "rotate-180" : ""}`} />
                     </Link>
                 </div>
 
@@ -361,7 +365,7 @@ export default function DashboardOverview() {
                                 </div>
                                 <div className="mt-4 sm:mt-0 flex items-center justify-between sm:justify-end gap-4">
                                     <Link href="/dashboard/services" className="px-4 py-2 bg-zinc-100 dark:bg-zinc-800 text-xs font-semibold rounded-lg hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors">
-                                        Manage
+                                        {t.manage}
                                     </Link>
                                 </div>
                             </div>
@@ -370,13 +374,13 @@ export default function DashboardOverview() {
                 ) : (
                     <div className="text-center py-12">
                         <Package className="w-12 h-12 text-muted-foreground/40 mx-auto mb-4" />
-                        <p className="text-muted-foreground font-medium">No services created yet</p>
-                        <p className="text-sm text-muted-foreground/70 mb-6">Create your first service to start earning.</p>
+                        <p className="text-muted-foreground font-medium">{t.noServices}</p>
+                        <p className="mb-6 text-sm text-muted-foreground/70">{t.firstService}</p>
                         <Link
                             href="/dashboard/services/create"
                             className="inline-flex items-center gap-2 px-6 py-3 bg-corporate-green hover:bg-corporate-green-hover text-white rounded-xl font-semibold transition-all"
                         >
-                            Create Service <ArrowUpRight className="w-4 h-4" />
+                            {t.createService} <ArrowUpRight className={`w-4 h-4 ${language === "ar" ? "rotate-180" : ""}`} />
                         </Link>
                     </div>
                 )}

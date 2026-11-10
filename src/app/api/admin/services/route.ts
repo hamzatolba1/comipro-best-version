@@ -1,6 +1,8 @@
 import { logAdminActivity, requireAdminApi } from "@/lib/auth/server";
 import { NextResponse } from "next/server";
 import { assertSameOrigin } from "@/lib/security/request-guards";
+import { readJsonBody, jsonBodyErrorResponse } from "@/lib/security/json-body";
+import { serviceMutationSchema } from "@/lib/validation/requests";
 
 const serviceTypes = new Set(["online", "offline", "rental"]);
 const supportedCountries = new Set(["Morocco", "France", "Mauritania"]);
@@ -38,7 +40,7 @@ export async function GET() {
     .order("created_at", { ascending: false });
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: "Could not load services." }, { status: 500 });
   }
 
   return NextResponse.json({ services: data ?? [] });
@@ -51,7 +53,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: session.error }, { status: session.status });
   }
 
-  const body = await request.json();
+  let body;
+  try {
+    const parsed = serviceMutationSchema.safeParse(await readJsonBody(request));
+    if (!parsed.success) return NextResponse.json({ error: "Please check service fields, URLs and boolean settings." }, { status: 400 });
+    body = parsed.data;
+  } catch (error) {
+    return jsonBodyErrorResponse(error);
+  }
   const title = String(body.title ?? "").trim();
   const serviceType = String(body.service_type ?? "online");
   const category = String(body.category ?? "").trim();
@@ -94,7 +103,7 @@ export async function POST(request: Request) {
   const { data, error } = await session.supabase.from("service_catalog").insert(payload).select("*").single();
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: "Could not create this service. Check whether its slug is already in use." }, { status: 500 });
   }
 
   await logAdminActivity("service.create", "service_catalog", data.id, { slug });
@@ -109,7 +118,14 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: session.error }, { status: session.status });
   }
 
-  const body = await request.json();
+  let body;
+  try {
+    const parsed = serviceMutationSchema.safeParse(await readJsonBody(request));
+    if (!parsed.success) return NextResponse.json({ error: "Please check service fields, URLs and boolean settings." }, { status: 400 });
+    body = parsed.data;
+  } catch (error) {
+    return jsonBodyErrorResponse(error);
+  }
   const id = String(body.id ?? "");
 
   if (!id) {
@@ -118,7 +134,7 @@ export async function PATCH(request: Request) {
 
   const update: Record<string, unknown> = {};
   for (const key of ["title", "category", "description", "image_url", "price_from", "delivery", "external_url"]) {
-    if (key in body) update[key] = String(body[key] ?? "").trim() || null;
+    if (key in body) update[key] = String((body as Record<string, unknown>)[key] ?? "").trim() || null;
   }
   if ("service_type" in body && serviceTypes.has(String(body.service_type))) update.service_type = String(body.service_type);
   if ("enabled" in body) update.enabled = Boolean(body.enabled);
@@ -128,10 +144,18 @@ export async function PATCH(request: Request) {
   if ("process" in body) update.process = textList(body.process);
   if ("countries" in body) update.countries = textList(body.countries).filter((country) => supportedCountries.has(country));
 
+  const { data: current, error: loadError } = await session.supabase.from("service_catalog").select("service_type,countries").eq("id", id).maybeSingle();
+  if (loadError) return NextResponse.json({ error: "Could not load this service." }, { status: 500 });
+  if (!current) return NextResponse.json({ error: "Service not found." }, { status: 404 });
+  const nextType = body.service_type ?? current.service_type;
+  const nextCountries = (update.countries ?? current.countries ?? []) as string[];
+  if (nextType === "offline" && nextCountries.length === 0) return NextResponse.json({ error: "Offline services need at least one supported country." }, { status: 400 });
+  if (nextType !== "offline") update.countries = [];
+
   const { data, error } = await session.supabase.from("service_catalog").update(update).eq("id", id).select("*").single();
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: "Could not update this service." }, { status: 500 });
   }
 
   await logAdminActivity("service.update", "service_catalog", id, { fields: Object.keys(update) });

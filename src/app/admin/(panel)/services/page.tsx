@@ -2,6 +2,7 @@ import { AdminServicesManager } from "@/components/admin/admin-services-manager"
 import { AdminSimplePage } from "@/components/admin/admin-simple-page";
 import { createClient } from "@/lib/supabase/server";
 import { Wrench } from "lucide-react";
+import { assertQuerySucceeded } from "@/lib/server/query";
 
 type AdminServiceRow = {
   id: string;
@@ -18,11 +19,12 @@ type AdminServiceRow = {
 
 export default async function AdminServicesPage() {
   const supabase = await createClient();
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("service_catalog")
     .select("id, slug, title, service_type, category, description, enabled, featured, countries, price_from")
     .order("sort_order", { ascending: true })
     .order("created_at", { ascending: false });
+  assertQuerySucceeded(error, "admin.services");
 
   return (
     <AdminSimplePage

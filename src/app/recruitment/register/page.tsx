@@ -1,6 +1,6 @@
-import { getCurrentUserWithProfile } from "@/lib/auth/server";
+import { loadOwnMembership } from "@/lib/recruitment/membership-server";
 import { MemberAuth } from "@/components/recruitment/member-auth";
 export default async function RegisterPage() {
-  const { user } = await getCurrentUserWithProfile();
-  return <MemberAuth register existingEmail={user?.email} />;
+  const snapshot = await loadOwnMembership();
+  return <MemberAuth register existingEmail={snapshot.email ?? undefined} initialMembership={snapshot} />;
 }

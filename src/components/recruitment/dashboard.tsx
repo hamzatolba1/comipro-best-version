@@ -3,6 +3,10 @@ import React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useHydrated } from "@/lib/use-hydrated";
+import { useRealtimeRefresh } from "@/lib/realtime/use-realtime-refresh";
+import { membershipText } from "@/lib/recruitment/membership";
+import { ConfirmedDeleteButton } from "@/components/admin/confirmed-delete-button";
+import { PromotionMediaManager } from "./promotion-media-manager";
 import {
   Copy,
   Share2,
@@ -14,6 +18,7 @@ import {
   Search,
   Users,
   ArrowUpRight,
+  KeyRound,
 } from "lucide-react";
 import {
   followUpStatuses,
@@ -66,10 +71,12 @@ export function MemberDashboard({
   blocked: boolean;
   configured: boolean;
 }) {
-  const { t } = useRecruitmentLanguage();
+  const { t, language } = useRecruitmentLanguage();
+  const membershipCopy = membershipText[language];
   const [copied, setCopied] = React.useState(false);
   const hydrated = useHydrated();
   const router = useRouter();
+  useRealtimeRefresh("member-access", member ? [{ table: "recruitment_members", filter: `user_id=eq.${member.user_id}` }] : [], async () => router.refresh(), !!member);
   const url =
     hydrated && member
       ? `${window.location.origin}/recruitment/r/${member.referral_slug}`
@@ -110,10 +117,16 @@ export function MemberDashboard({
             {member?.full_name ?? t.overview}
           </h1>
         </div>
-        <button className="r-secondary" onClick={logout}>
-          <LogOut size={18} />
-          {t.logout}
-        </button>
+        <div className="flex flex-wrap gap-3">
+          <Link className="r-secondary" href="/recruitment/forgot-password">
+            <KeyRound size={18} />
+            {t.forgotten}
+          </Link>
+          <button className="r-secondary" onClick={logout}>
+            <LogOut size={18} />
+            {t.logout}
+          </button>
+        </div>
       </div>
       <RAlert code={error} />
       {!configured ? (
@@ -127,11 +140,8 @@ export function MemberDashboard({
       ) : member.status !== "active" ? (
         <section className="space-y-4 border-t border-border py-8">
           <p className="text-xl font-semibold">{t[member.status]}</p>
-          <RAlert
-            code={
-              member.status === "pending" ? "pendingNotice" : "blockedNotice"
-            }
-          />
+          <p role="status" className="text-sm leading-relaxed">{membershipCopy[member.status]}</p>
+          <Link className="r-secondary" href="/contact">{membershipCopy.contact}</Link>
         </section>
       ) : (
         <>
@@ -155,6 +165,7 @@ export function MemberDashboard({
               </button>
             </div>
           </div>
+          <PromotionMediaManager />
           <LeadWorkspace />
         </>
       )}
@@ -164,16 +175,22 @@ export function MemberDashboard({
 export function LeadWorkspace({
   admin = false,
   refreshKey = 0,
+  limited = false,
+  canWrite = true,
+  initialMemberId = "",
 }: {
   admin?: boolean;
   refreshKey?: number;
+  limited?: boolean;
+  canWrite?: boolean;
+  initialMemberId?: string;
 }) {
   const { t, language } = useRecruitmentLanguage();
   const [search, setSearch] = React.useState("");
   const [status, setStatus] = React.useState("");
   const [interest, setInterest] = React.useState("");
   const [country, setCountry] = React.useState("");
-  const [memberId, setMemberId] = React.useState("");
+  const [memberId, setMemberId] = React.useState(initialMemberId);
   const [members, setMembers] = React.useState<Member[]>([]);
   const [since, setSince] = React.useState("");
   const [until, setUntil] = React.useState("");
@@ -186,6 +203,8 @@ export function LeadWorkspace({
   const [error, setError] = React.useState("");
   const [selected, setSelected] = React.useState<Lead | null>(null);
   const [revision, setRevision] = React.useState(0);
+  const canDelete = canWrite && (!admin || !limited);
+  useRealtimeRefresh("recruitment-contacts", [{ table: "recruitment_leads" }], async () => setRevision((v) => v + 1));
   const params = React.useMemo(() => {
     const p = new URLSearchParams({
       admin: String(admin),
@@ -224,7 +243,7 @@ export function LeadWorkspace({
       setLoading(true);
       Promise.all([
         recruitmentRequest(`manage?${params}`),
-        recruitmentRequest(
+        limited ? Promise.resolve({ summary: null }) : recruitmentRequest(
           `manage?${new URLSearchParams({ admin: String(admin), view: "summary", ...(since ? { since: `${since}T00:00:00Z` } : {}), ...(until ? { until: new Date(new Date(`${until}T00:00:00Z`).getTime() + 86400000).toISOString() } : {}) })}`,
         ),
       ])
@@ -237,7 +256,7 @@ export function LeadWorkspace({
           }
         })
         .catch((e) => {
-          if (active) setError(e.message);
+          if (active) { setError(e.message); setData([]); setSummary(null); setSelected(null); }
         })
         .finally(() => {
           if (active) setLoading(false);
@@ -247,13 +266,13 @@ export function LeadWorkspace({
       active = false;
       clearTimeout(timer);
     };
-  }, [params, admin, revision, refreshKey, since, until]);
+  }, [params, admin, revision, refreshKey, since, until, limited]);
   React.useEffect(() => {
-    if (admin)
+    if (admin && !limited)
       recruitmentRequest("manage?admin=true&view=members")
         .then((d) => setMembers(d.items))
         .catch(() => {});
-  }, [admin]);
+  }, [admin, limited]);
   function filter(change: () => void) {
     change();
     setPage(1);
@@ -276,9 +295,19 @@ export function LeadWorkspace({
       setError(e instanceof Error ? e.message : "failed");
     }
   }
+  async function deleteContact(lead: Lead, confirmation: string) {
+    try {
+      await recruitmentRequest("manage", "DELETE", { id: lead.id, confirmation });
+      setSelected((current) => current?.id === lead.id ? null : current);
+      setRevision((value) => value + 1);
+    } catch (cause) {
+      const code = cause instanceof Error ? cause.message : "failed";
+      throw new Error(code === "not_found" ? t.not_found : code === "invalid" ? t.invalid : code === "limit" ? t.limit : t.failed);
+    }
+  }
   return (
     <div className="space-y-7">
-      <SummaryCards summary={summary} />
+      {!limited && <SummaryCards summary={summary} />}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-xl font-bold">
           {t.leads}{" "}
@@ -286,10 +315,10 @@ export function LeadWorkspace({
             ({total})
           </span>
         </h2>
-        <button className="r-secondary" onClick={exportCsv}>
+        {!limited && <button className="r-secondary" onClick={exportCsv}>
           <Download size={16} />
           {t.export}
-        </button>
+        </button>}
       </div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <label className="relative">
@@ -331,17 +360,7 @@ export function LeadWorkspace({
           </option>
           {interests.map((s) => (
             <option key={s} value={s}>
-              {s === "products"
-                ? language === "ar"
-                  ? "المنتجات"
-                  : "Produits"
-                : s === "opportunity"
-                  ? language === "ar"
-                    ? "فرصة العمل"
-                    : "Opportunité"
-                  : language === "ar"
-                    ? "كلاهما"
-                    : "Les deux"}
+              {s === "products" ? t.productInterest : s === "opportunity" ? t.opportunityInterest : t.bothInterests}
             </option>
           ))}
         </select>
@@ -354,7 +373,7 @@ export function LeadWorkspace({
           <option value="false">{t.newest}</option>
           <option value="true">{t.oldest}</option>
         </select>
-        {admin && (
+        {admin && !limited && (
           <>
             <select
               className="r-input"
@@ -399,10 +418,10 @@ export function LeadWorkspace({
       </div>
       <RAlert code={error} />
       <div className="overflow-x-auto rounded-md border border-border">
-        <table className="w-full min-w-[760px] text-start text-sm">
+        <table className={`w-full ${canDelete ? "min-w-[900px]" : "min-w-[760px]"} text-start text-sm`}>
           <thead className="bg-muted text-muted-foreground">
             <tr>
-              {[t.full_name, t.city, t.phone, t.interest, t.status, t.date].map(
+              {[t.full_name, t.city, t.phone, t.interest, t.status, t.date, ...(canDelete ? [t.actions] : [])].map(
                 (v, i) => (
                   <th key={i} className="p-4 text-start font-medium">
                     {v}
@@ -415,7 +434,7 @@ export function LeadWorkspace({
             {loading
               ? Array.from({ length: 4 }, (_, i) => (
                   <tr key={i}>
-                    <td colSpan={6} className="p-4">
+                    <td colSpan={canDelete ? 7 : 6} className="p-4">
                       <div className="h-8 animate-pulse rounded bg-muted" />
                     </td>
                   </tr>
@@ -436,7 +455,7 @@ export function LeadWorkspace({
                       <p className="mt-1 text-xs text-muted-foreground">
                         {lead.email}
                       </p>
-                      {admin && (
+                      {admin && !limited && (
                         <p className="mt-1 text-xs text-muted-foreground">
                           {members.find((m) => m.user_id === lead.member_id)
                             ?.full_name ?? lead.member_id}
@@ -464,17 +483,7 @@ export function LeadWorkspace({
                       </a>
                     </td>
                     <td className="p-4">
-                      {lead.interest === "products"
-                        ? language === "ar"
-                          ? "المنتجات"
-                          : "Produits"
-                        : lead.interest === "opportunity"
-                          ? language === "ar"
-                            ? "فرصة العمل"
-                            : "Opportunité"
-                          : language === "ar"
-                            ? "كلاهما"
-                            : "Les deux"}
+                      {lead.interest === "products" ? t.productInterest : lead.interest === "opportunity" ? t.opportunityInterest : t.bothInterests}
                     </td>
                     <td className="p-4">
                       <span className="rounded border border-border px-2 py-1 text-xs">
@@ -484,11 +493,22 @@ export function LeadWorkspace({
                     <td className="p-4 whitespace-nowrap">
                       {new Date(lead.created_at).toLocaleDateString(language)}
                     </td>
+                    {canDelete && <td className="p-4">
+                      <ConfirmedDeleteButton
+                        label={t.deleteContact}
+                        title={`${t.deleteContactTitle} ${lead.full_name}`}
+                        description={t.deleteContactDescription}
+                        confirmationLabel={t.confirmDeleteContact}
+                        confirmationPhrase={lead.full_name}
+                        cancelLabel={t.cancel}
+                        onDelete={(confirmation) => deleteContact(lead, confirmation)}
+                      />
+                    </td>}
                   </tr>
                 ))}
           </tbody>
         </table>
-        {!loading && !data.length && (
+        {!loading && !error && !data.length && (
           <div className="space-y-3 p-10 text-center text-muted-foreground">
             <Users className="mx-auto" />
             <p>{t.empty}</p>
@@ -517,7 +537,8 @@ export function LeadWorkspace({
       {selected && (
         <LeadDetails
           lead={selected}
-          admin={admin}
+          admin={admin && !limited}
+          canWrite={canWrite}
           close={() => setSelected(null)}
           saved={() => {
             setRevision(revision + 1);
@@ -531,11 +552,13 @@ export function LeadWorkspace({
 function LeadDetails({
   lead,
   admin,
+  canWrite,
   close,
   saved,
 }: {
   lead: Lead;
   admin: boolean;
+  canWrite: boolean;
   close: () => void;
   saved: () => void;
 }) {
@@ -551,6 +574,7 @@ function LeadDetails({
   }, []);
   async function save(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (!canWrite || busy) return;
     setBusy(true);
     try {
       const values = Object.fromEntries(new FormData(e.currentTarget));
@@ -618,6 +642,7 @@ function LeadDetails({
         </a>
       </div>
       <form onSubmit={save} className="space-y-4">
+        <fieldset disabled={!canWrite || busy} className="space-y-4">
         {correcting ? (
           (["full_name", "phone", "city", "country", "email"] as const).map(
             (key) => (
@@ -658,9 +683,9 @@ function LeadDetails({
           </>
         )}
         <RAlert code={error} />
-        <RButton type="submit" busy={busy}>
+        {canWrite && <RButton type="submit" busy={busy}>
           {t.save}
-        </RButton>
+        </RButton>}
         {admin && (
           <div className="flex flex-wrap gap-3 border-t border-border pt-4">
             <button
@@ -680,6 +705,7 @@ function LeadDetails({
             </button>
           </div>
         )}
+        </fieldset>
       </form>
     </dialog>
   );

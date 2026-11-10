@@ -6,6 +6,8 @@ export async function GET() {
   const session = await getCurrentUserWithProfile();
   if (!session.user || session.profile?.blocked)
     return Response.json({ error: "Authentication required" }, { status: 401 });
+  if (!session.profile)
+    return Response.json({ error: "Account permissions unavailable. Please retry." }, { status: 503 });
   const { data, error } = await session.supabase
     .from("saved_services")
     .select("service_slug")
@@ -23,6 +25,8 @@ async function mutate(request: Request, remove: boolean) {
   const session = await getCurrentUserWithProfile();
   if (!session.user || session.profile?.blocked)
     return Response.json({ error: "Authentication required" }, { status: 401 });
+  if (!session.profile)
+    return Response.json({ error: "Account permissions unavailable. Please retry." }, { status: 503 });
   try {
     const { slug } = z
       .object({ slug: z.string().regex(/^[a-z0-9-]{1,100}$/) })

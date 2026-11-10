@@ -24,6 +24,8 @@ import {
 import Link from "next/link";
 import React, { useMemo, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
+import { useLanguage } from "@/i18n/language-context";
+import { marketplaceText } from "@/i18n/marketplace";
 import { SaveServiceButton } from "./save-button";
 
 type MarketplaceProps = {
@@ -31,12 +33,6 @@ type MarketplaceProps = {
   compactHero?: boolean;
   services: CatalogService[];
 };
-
-const typeFilters = [
-  { key: "all", label: "All services" },
-  { key: "online", label: "Online services" },
-  { key: "offline", label: "Offline services" },
-] as const;
 
 function categoryIcon(category: string) {
   const className = "h-5 w-5";
@@ -77,6 +73,13 @@ export function ServiceMarketplace({
   const [country, setCountry] = useState<Country | "All">("All");
   const [category, setCategory] = useState("All");
   const { user } = useAuth();
+  const { language } = useLanguage();
+  const t = marketplaceText[language];
+  const typeFilters = [
+    { key: "all", label: t.allServices },
+    { key: "online", label: t.onlineServices },
+    { key: "offline", label: t.offlineServices },
+  ] as const;
   const [saved, setSaved] = useState<string[]>([]);
   React.useEffect(() => {
     let active = true;
@@ -119,7 +122,7 @@ export function ServiceMarketplace({
   }, [activeServices, type, query, category, country]);
 
   return (
-    <main className="min-h-screen bg-background pt-24 pb-24">
+    <main lang={language} dir={language === "ar" ? "rtl" : "ltr"} className="min-h-screen bg-background pt-24 pb-24">
       <section className="mx-auto max-w-7xl px-4 sm:px-6">
         <div
           className={`relative overflow-hidden rounded-[2rem] border border-border/50 bg-[#101318] p-6 text-white shadow-2xl sm:p-10 ${compactHero ? "mb-10" : "mb-14"}`}
@@ -129,23 +132,20 @@ export function ServiceMarketplace({
             <div>
               <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/10 px-4 py-2 text-xs font-bold uppercase tracking-wider text-emerald-200">
                 <Sparkles className="h-4 w-4" />
-                Comipro Marketplace
+                {t.badge}
               </div>
               <h1 className="max-w-3xl text-4xl font-black tracking-tight sm:text-5xl lg:text-6xl">
-                Premium services for digital growth, field operations, and
-                global commerce.
+                {t.title}
               </h1>
               <p className="mt-5 max-w-2xl text-base leading-relaxed text-white/70 sm:text-lg">
-                Browse every Comipro service publicly. Login is required only
-                when you place an order, track work, upload payment proof, or
-                contact support.
+                {t.description}
               </p>
             </div>
             <div className="grid grid-cols-3 gap-3 rounded-3xl border border-white/10 bg-white/10 p-4 backdrop-blur-xl">
               {[
-                [`${activeServices.length}+`, "Services"],
-                ["3", "Countries"],
-                ["24/7", "Support"],
+                [`${activeServices.length}+`, t.services],
+                ["3", t.countries],
+                ["24/7", t.support],
               ].map(([value, label]) => (
                 <div
                   key={label}
@@ -163,22 +163,24 @@ export function ServiceMarketplace({
           </div>
         </div>
 
-        <div className="sticky top-16 z-30 mb-8 rounded-3xl border border-border/60 bg-background/95 p-3 shadow-sm backdrop-blur-xl">
-          <div className="grid gap-3 lg:grid-cols-[1fr_auto_auto_auto] lg:items-center">
+        <div data-testid="service-filters" className="relative mb-8 rounded-lg border border-border/60 bg-background p-3 shadow-sm">
+          <div className="grid min-w-0 gap-3 lg:grid-cols-[minmax(180px,1fr)_auto_minmax(120px,180px)_auto] lg:items-center">
             <div className="relative">
-              <Search className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Search className="absolute start-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <input
+                aria-label={t.search}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search marketing, web, AI, security, export..."
-                className="h-12 w-full rounded-2xl border border-border bg-background pl-11 pr-4 text-sm font-medium outline-none transition focus:ring-2 focus:ring-corporate-green"
+                placeholder={t.searchPlaceholder}
+                className="h-12 w-full rounded-2xl border border-border bg-background ps-11 pe-4 text-start text-sm font-medium outline-none transition focus:ring-2 focus:ring-corporate-green"
               />
             </div>
-            <div className="flex gap-2 overflow-x-auto">
+            <div role="group" aria-label={t.serviceType} className="flex min-w-0 max-w-full gap-2 overflow-x-auto overscroll-x-contain pb-1 [touch-action:pan-x_pan-y]">
               {typeFilters.map((item) => (
                 <button
                   key={item.key}
                   type="button"
+                  aria-pressed={type === item.key}
                   onClick={() => {
                     setType(item.key);
                     setCategory("All");
@@ -195,12 +197,13 @@ export function ServiceMarketplace({
               ))}
             </div>
             <select
+              aria-label={t.category}
               value={category}
               onChange={(event) => setCategory(event.target.value)}
-              className="h-12 rounded-2xl border border-border bg-background px-4 text-sm font-bold outline-none focus:ring-2 focus:ring-corporate-green"
+              className="h-12 min-w-0 w-full rounded-lg border border-border bg-background px-4 text-sm font-bold outline-none focus:ring-2 focus:ring-corporate-green"
             >
               {categories.map((item) => (
-                <option key={item}>{item}</option>
+                <option key={item} value={item}>{item === "All" ? t.all : t.categories[item as keyof typeof t.categories] ?? item}</option>
               ))}
             </select>
             {type === "offline" ? (
@@ -210,24 +213,22 @@ export function ServiceMarketplace({
                   setCountry(event.target.value as Country | "All")
                 }
                 className="h-12 rounded-2xl border border-border bg-background px-4 text-sm font-bold outline-none focus:ring-2 focus:ring-corporate-green"
-                aria-label="Offline service country"
+                aria-label={t.country}
               >
-                <option>All</option>
+                <option value="All">{t.all}</option>
                 {supportedCountries.map((item) => (
-                  <option key={item}>{item}</option>
+                  <option key={item} value={item}>{t.countryNames[item]}</option>
                 ))}
               </select>
             ) : (
               <div className="hidden h-12 items-center rounded-2xl border border-border bg-muted/50 px-4 text-sm font-bold text-muted-foreground lg:flex">
-                Online services are global
+                {t.onlineGlobal}
               </div>
             )}
           </div>
           {type === "offline" && (
             <p className="mt-3 px-2 text-xs font-semibold text-muted-foreground">
-              Offline services are currently available only in Morocco, France,
-              and Mauritania. Ordering is disabled for unsupported locations
-              until coverage expands.
+              {t.offlineCoverage}
             </p>
           )}
         </div>
@@ -235,17 +236,17 @@ export function ServiceMarketplace({
         <div className="mb-6 flex items-center justify-between gap-4">
           <div>
             <p className="text-sm font-semibold uppercase tracking-wider text-corporate-green">
-              {services.length} services available
+              {t.available(services.length)}
             </p>
             <h2 className="mt-1 text-2xl font-black tracking-tight">
-              Choose a service, then order when ready
+              {t.choose}
             </h2>
           </div>
           <Link
             href="/dashboard/orders"
             className="hidden rounded-full border border-border px-4 py-2 text-sm font-bold text-foreground/70 transition hover:bg-muted sm:inline-flex"
           >
-            Track orders
+            {t.trackOrders}
           </Link>
         </div>
 
@@ -274,17 +275,17 @@ export function ServiceMarketplace({
                     <div className="absolute left-4 top-4 flex items-center gap-2 rounded-full bg-black/55 px-3 py-1.5 text-xs font-bold text-white backdrop-blur">
                       {categoryIcon(service.category)}
                       {service.type === "offline"
-                        ? "Offline"
+                        ? t.offlineServices
                         : service.type === "rental"
-                          ? "Rental"
-                          : "Online"}
+                          ? t.rental
+                          : t.onlineServices}
                     </div>
                     {service.popular && (
                       <div className="absolute right-4 top-4 rounded-full bg-corporate-green px-3 py-1.5 text-xs font-bold text-white">
-                        Popular
+                        {t.popular}
                       </div>
                     )}
-                    <div className="absolute bottom-4 left-4 right-4">
+                    <div className="absolute bottom-4 inset-x-4">
                       <p className="text-xs font-bold uppercase tracking-wider text-emerald-200">
                         {service.category}
                       </p>
@@ -310,14 +311,14 @@ export function ServiceMarketplace({
                     </div>
                     <div className="mt-6 flex items-center justify-between border-t border-border/50 pt-5">
                       <div>
-                        <p className="text-xs text-muted-foreground">Starts</p>
+                        <p className="text-xs text-muted-foreground">{t.starts}</p>
                         <p className="text-sm font-black">
                           {service.priceFrom}
                         </p>
                       </div>
                       <div className="inline-flex items-center gap-2 rounded-full bg-foreground px-4 py-2 text-sm font-bold text-background transition group-hover:bg-corporate-green group-hover:text-white">
-                        {external ? "Open" : "View"}
-                        <ArrowRight className="h-4 w-4" />
+                        {external ? t.open : t.view}
+                        <ArrowRight className={`h-4 w-4 ${language === "ar" ? "rotate-180" : ""}`} />
                       </div>
                     </div>
                   </div>
@@ -339,6 +340,11 @@ export function ServiceMarketplace({
             );
           })}
         </div>
+        {services.length === 0 && (
+          <p className="rounded-xl border border-border p-8 text-center text-muted-foreground" role="status">
+            {t.noResults}
+          </p>
+        )}
       </section>
     </main>
   );

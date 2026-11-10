@@ -4,6 +4,9 @@ import { cleanText, isEmail } from "@/lib/validation/shared";
 import { NextResponse } from "next/server";
 import { createPrivilegedClient } from "@/lib/supabase/admin";
 import { assertSameOrigin } from "@/lib/security/request-guards";
+import { readJsonBody, jsonBodyErrorResponse } from "@/lib/security/json-body";
+import { contactRequestSchema } from "@/lib/validation/requests";
+import { z } from "zod";
 
 type ContactPayload = {
   name?: string;
@@ -28,6 +31,8 @@ const inquiryTypes = new Set([
 export async function POST(request: Request) {
   const originError = assertSameOrigin(request);
   if (originError) return originError;
+  const retryKey = request.headers.get("idempotency-key");
+  if (retryKey && !z.uuid().safeParse(retryKey).success) return NextResponse.json({ error: "Invalid request key." }, { status: 400 });
   const ip = getClientIp(request);
   const limited = await rateLimit({
     key: `contact:${ip}`,
@@ -48,10 +53,11 @@ export async function POST(request: Request) {
   const supabase = await createClient();
   let body: ContactPayload;
   try {
-    body = await request.json();
-    if (!body || typeof body !== "object") throw new Error("Invalid body");
-  } catch {
-    return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+    const parsed = contactRequestSchema.safeParse(await readJsonBody(request));
+    if (!parsed.success) return NextResponse.json({ error: "Please provide valid contact details and accept the privacy notice." }, { status: 400 });
+    body = parsed.data;
+  } catch (error) {
+    return jsonBodyErrorResponse(error);
   }
   const name = cleanText(body.name, 120);
   const email = cleanText(body.email, 180).toLowerCase();
@@ -73,7 +79,7 @@ export async function POST(request: Request) {
     );
   }
 
-  if (!body.consent) {
+  if (body.consent !== true) {
     return NextResponse.json(
       { error: "Please accept the privacy notice before sending." },
       { status: 400 },
@@ -98,6 +104,10 @@ export async function POST(request: Request) {
     payload: {
       name,
       email,
+      phone: cleanText(body.phone, 80) || null,
+      country: cleanText(body.country, 80) || null,
+      inquiry_type: body.inquiryType || "general",
+      request_key: retryKey || null,
       company: cleanText(body.company, 140) || null,
       subject,
       message,
@@ -108,7 +118,7 @@ export async function POST(request: Request) {
   if (error) {
     return NextResponse.json(
       { error: "Could not send your message right now." },
-      { status: 500 },
+      { status: error.code === "23505" ? 409 : 503 },
     );
   }
 

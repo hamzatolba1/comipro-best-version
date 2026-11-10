@@ -77,6 +77,6 @@ export function canTransitionOrder(from: OrderStatus, to: OrderStatus) {
 export function createOrderReference() {
   const date = new Date();
   const day = date.toISOString().slice(0, 10).replaceAll("-", "");
-  const random = Math.random().toString(36).slice(2, 8).toUpperCase();
+  const random = crypto.randomUUID().replaceAll("-", "").slice(0, 6).toUpperCase();
   return `CMP-${day}-${random}`;
 }

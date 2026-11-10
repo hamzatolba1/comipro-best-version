@@ -2,18 +2,26 @@ import { AdminSimplePage } from "@/components/admin/admin-simple-page";
 import { Card, CardBody } from "@/components/ui/card";
 import { createClient } from "@/lib/supabase/server";
 import { ChartNoAxesCombined } from "lucide-react";
+import { assertQuerySucceeded } from "@/lib/server/query";
+import { cookies } from "next/headers";
+import { LANGUAGE_COOKIE, languageFromCookie } from "@/i18n/locale";
+import { adminPageText } from "@/i18n/admin-pages";
 
 async function countByStatus() {
   const supabase = await createClient();
-  const { data } = await supabase.from("orders").select("status");
-  const rows = (data ?? []) as { status: string }[];
+  const { data, error } = await supabase.rpc("admin_order_status_counts");
+  assertQuerySucceeded(error, "admin.analytics");
+  const rows = (data ?? []) as { status: string; total: number }[];
   return rows.reduce<Record<string, number>>((acc, row) => {
-    acc[row.status] = (acc[row.status] ?? 0) + 1;
+    acc[row.status] = Number(row.total);
     return acc;
   }, {});
 }
 
 export default async function AdminAnalyticsPage() {
+  const cookieStore = await cookies();
+  const language = languageFromCookie(cookieStore.get(LANGUAGE_COOKIE)?.value);
+  const t = adminPageText[language];
   const statuses = await countByStatus();
 
   return (
@@ -29,7 +37,7 @@ export default async function AdminAnalyticsPage() {
         )) : (
           <Card className="border-white/10 bg-white/[0.04] text-white">
             <CardBody>
-              <p className="text-sm text-white/60">Analytics will populate as orders are created.</p>
+              <p className="text-sm text-white/60">{t.analyticsEmpty}</p>
             </CardBody>
           </Card>
         )}

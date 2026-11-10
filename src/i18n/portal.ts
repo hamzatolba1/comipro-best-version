@@ -76,7 +76,7 @@ export const portalText = {
   ar: {
     saved: "الخدمات المحفوظة",
     emptySaved: "لا توجد خدمات محفوظة بعد.",
-    browse: "تصفح Services",
+    browse: "تصفح الخدمات",
     unavailable: "غير متاح",
     support: "طلبات الدعم",
     subject: "الموضوع",

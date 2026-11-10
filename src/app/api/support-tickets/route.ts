@@ -1,4 +1,5 @@
 import { getCurrentUserWithProfile } from "@/lib/auth/server";
+import { isPlatformAdmin } from "@/lib/auth/roles";
 import { assertSameOrigin } from "@/lib/security/request-guards";
 import { getClientIp, rateLimit } from "@/lib/security/rate-limit";
 import { z } from "zod";
@@ -6,8 +7,10 @@ export async function GET(request: Request) {
   const session = await getCurrentUserWithProfile();
   if (!session.user || session.profile?.blocked)
     return Response.json({ error: "Authentication required" }, { status: 401 });
+  if (!session.profile)
+    return Response.json({ error: "Account permissions unavailable. Please retry." }, { status: 503 });
   const admin = new URL(request.url).searchParams.get("admin") === "true";
-  if (admin && session.profile?.role !== "admin")
+  if (admin && !isPlatformAdmin(session.profile?.role))
     return Response.json({ error: "Forbidden" }, { status: 403 });
   let query = session.supabase
     .from("support_tickets")
@@ -38,6 +41,8 @@ export async function POST(request: Request) {
   const session = await getCurrentUserWithProfile();
   if (!session.user || session.profile?.blocked)
     return Response.json({ error: "Authentication required" }, { status: 401 });
+  if (!session.profile)
+    return Response.json({ error: "Account permissions unavailable. Please retry." }, { status: 503 });
   try {
     const payload = z
       .object({
@@ -75,7 +80,7 @@ export async function PATCH(request: Request) {
   if (
     !session.user ||
     session.profile?.blocked ||
-    session.profile?.role !== "admin"
+    !isPlatformAdmin(session.profile?.role)
   )
     return Response.json({ error: "Forbidden" }, { status: 403 });
   try {

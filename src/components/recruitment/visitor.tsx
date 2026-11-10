@@ -12,7 +12,9 @@ import {
 } from "lucide-react";
 import {
   interests,
+  localizedRecruitmentValue,
   leadSchema,
+  type PublicMemberPromotion,
   type RecruitmentSettings,
 } from "@/lib/recruitment/domain";
 import {
@@ -23,33 +25,42 @@ import {
   recruitmentRequest,
   useRecruitmentLanguage,
 } from "./shared";
-import { RecruitmentVideo } from "./video";
+import { MemberPresentationVideo } from "./member-presentation-video";
+import { acceptsApplications, type PortalConfiguration } from "@/lib/opportunities/domain";
+import { membershipText, workflowNames } from "@/lib/recruitment/membership";
 export function RecruitmentIntro({
   settings,
+  portal,
+  configured,
 }: {
   settings: RecruitmentSettings;
+  portal: PortalConfiguration;
+  configured: boolean;
 }) {
   const { language, t } = useRecruitmentLanguage();
+  const canRegister = configured && acceptsApplications(portal) && portal.registration_enabled;
   return (
     <section className="max-w-3xl space-y-6 py-8">
       <p className="text-sm font-semibold text-corporate-green">
         {t.independent}
       </p>
       <h1 className="text-4xl font-bold sm:text-5xl">
-        {settings.platform_name}
+        {workflowNames[language].members}
       </h1>
-      <h2 className="text-2xl font-semibold">{settings.headline[language]}</h2>
+      <h2 className="text-2xl font-semibold">{localizedRecruitmentValue(settings.headline, language)}</h2>
       <p className="text-lg leading-8 text-muted-foreground">
-        {settings.description[language]}
+        {localizedRecruitmentValue(settings.description, language)}
       </p>
-      <RAlert code={settings.published ? "unavailable" : "configure"} />
+      <p className="text-sm leading-relaxed text-muted-foreground">{membershipText[language].purpose}</p>
+      {!configured ? <RAlert code="setup" /> : !canRegister ? <p role="status" className="border-s-2 border-border p-4 text-sm">{localizedRecruitmentValue(portal.maintenance_message, language)}</p> : <p role="status" className="border-s-2 border-corporate-green p-4 text-sm">{membershipText[language].none}</p>}
       <div className="flex flex-wrap gap-3">
-        <Link className="r-button" href="/recruitment/register">
+        {canRegister ? <Link className="r-button" href="/recruitment/register">
           {t.register}
-        </Link>
+        </Link> : <button className="r-button" type="button" disabled>{t.register}</button>}
         <Link className="r-secondary" href="/recruitment/login">
           {t.login}
         </Link>
+        <Link className="r-secondary" href="/recrutement">{workflowNames[language].careers}</Link>
       </div>
     </section>
   );
@@ -57,9 +68,11 @@ export function RecruitmentIntro({
 export function VisitorJourney({
   slug,
   settings,
+  promotions,
 }: {
   slug: string;
   settings: RecruitmentSettings;
+  promotions: PublicMemberPromotion[];
 }) {
   const { language, t } = useRecruitmentLanguage();
   const [step, setStep] = React.useState(0);
@@ -70,6 +83,12 @@ export function VisitorJourney({
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
   const [phone, setPhone] = React.useState("+212");
+  const presentation = promotions.find(
+    (media) => media.media_kind === "video" && media.is_presentation,
+  );
+  const interestStepMedia = promotions.filter(
+    (media) => media.media_kind === "image",
+  );
   React.useEffect(() => {
     let active = true;
     recruitmentRequest("journey", "POST", { slug })
@@ -178,16 +197,64 @@ export function VisitorJourney({
                 {settings.platform_name}
               </h1>
               <h2 className="mb-4 text-xl font-semibold sm:text-2xl">
-                {settings.headline[language]}
+                {localizedRecruitmentValue(settings.headline, language)}
               </h2>
               <p className="leading-7 text-white/90">
-                {settings.description[language]}
+                {localizedRecruitmentValue(settings.description, language)}
               </p>
             </div>
           </div>
+          {interestStepMedia.length > 0 && (
+            <section className="space-y-4" aria-label={t.memberMedia}>
+              <h2 className="text-xl font-semibold">
+                {t.discoverMedia}
+              </h2>
+              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                {interestStepMedia.map((media) => (
+                  <figure key={media.id} className="overflow-hidden rounded-md border border-border bg-card">
+                    {media.embed_url ? (
+                      <div className="aspect-video bg-black">
+                        <iframe
+                          className="size-full"
+                          src={media.embed_url}
+                          title={media.caption || t.promotionalVideo}
+                          loading="lazy"
+                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                          allowFullScreen
+                          referrerPolicy="strict-origin-when-cross-origin"
+                        />
+                      </div>
+                    ) : media.media_kind === "video" ? (
+                      <video
+                        className="aspect-video w-full bg-black object-contain"
+                        src={media.url}
+                        controls
+                        playsInline
+                        preload="metadata"
+                      />
+                    ) : (
+                      <Image
+                        src={media.url}
+                        alt={media.caption || t.promotionalImage}
+                        width={1200}
+                        height={900}
+                        unoptimized
+                        className="aspect-[4/3] w-full object-cover"
+                      />
+                    )}
+                    {media.caption && (
+                      <figcaption className="px-4 py-3 text-sm text-muted-foreground">
+                        {media.caption}
+                      </figcaption>
+                    )}
+                  </figure>
+                ))}
+              </div>
+            </section>
+          )}
           <fieldset className="space-y-5">
             <legend className="text-2xl font-semibold">
-              {settings.question[language]}
+              {localizedRecruitmentValue(settings.question, language)}
             </legend>
             <div className="grid gap-3 md:grid-cols-3">
               {interests.map((interest, index) => {
@@ -207,7 +274,7 @@ export function VisitorJourney({
                     />
                     <Icon size={22} className="shrink-0 text-corporate-green" />
                     <span className="text-sm font-semibold">
-                      {settings.options[interest][language]}
+                      {localizedRecruitmentValue(settings.options[interest], language)}
                     </span>
                   </label>
                 );
@@ -224,22 +291,30 @@ export function VisitorJourney({
         <section className="mx-auto max-w-3xl space-y-6">
           <h1 className="text-3xl font-bold">{t.video}</h1>
           <p className="text-muted-foreground">
-            {choice && settings.options[choice][language]}
+            {choice && localizedRecruitmentValue(settings.options[choice], language)}
           </p>
-          <RecruitmentVideo
-            url={settings.video_url}
-            threshold={settings.viewing_threshold}
-            allowFallback={settings.allow_fallback}
-            cta={settings.cta[language]}
-            onContinue={() => setStep(2)}
-          />
+          {presentation ? (
+            <MemberPresentationVideo
+              key={presentation.id}
+              media={presentation}
+              threshold={settings.viewing_threshold}
+              allowFallback={settings.allow_fallback}
+              cta={localizedRecruitmentValue(settings.cta, language)}
+              onContinue={() => setStep(2)}
+            />
+          ) : (
+            <div className="space-y-4">
+              <RAlert code="memberPresentationMissing" />
+              <RButton onClick={() => setStep(2)}>{t.continue}</RButton>
+            </div>
+          )}
         </section>
       )}
       {step === 2 && (
         <section className="mx-auto max-w-2xl space-y-6">
           <h1 className="text-3xl font-bold">{t.contact}</h1>
           <p className="text-muted-foreground">
-            {choice && settings.options[choice][language]}
+            {choice && localizedRecruitmentValue(settings.options[choice], language)}
           </p>
           <form onSubmit={submit} className="grid gap-5">
             <RField label={t.full_name}>
@@ -306,7 +381,7 @@ export function VisitorJourney({
                 className="mt-1 size-5 shrink-0 accent-corporate-green"
               />
               <span className="text-sm leading-7">
-                {settings.consent[language]}{" "}
+                {localizedRecruitmentValue(settings.consent, language)}{" "}
                 <Link
                   href="/recruitment/privacy"
                   target="_blank"
@@ -335,7 +410,7 @@ export function VisitorJourney({
           <CheckCircle2 size={64} className="mx-auto text-corporate-green" />
           <h1 className="text-3xl font-bold">{t.confirmation}</h1>
           <p className="text-lg leading-8 text-muted-foreground">
-            {settings.thanks[language]}
+            {localizedRecruitmentValue(settings.thanks, language)}
           </p>
           <div className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
             <ShieldCheck size={18} />
@@ -348,19 +423,21 @@ export function VisitorJourney({
 }
 export function RecruitmentPrivacy({
   settings,
+  privacyContact,
 }: {
   settings: RecruitmentSettings;
+  privacyContact?: string;
 }) {
   const { language, t } = useRecruitmentLanguage();
   return (
     <article className="mx-auto max-w-3xl space-y-6">
       <h1 className="text-3xl font-bold">{t.privacy}</h1>
       <p className="whitespace-pre-wrap leading-8 text-muted-foreground">
-        {settings.privacy[language]}
+        {localizedRecruitmentValue(settings.privacy, language)}
       </p>
-      {settings.privacy_contact && (
-        <a className="underline" href={`mailto:${settings.privacy_contact}`}>
-          {settings.privacy_contact}
+      {(privacyContact || settings.privacy_contact) && (
+        <a className="underline" href={`mailto:${privacyContact || settings.privacy_contact}`}>
+          {privacyContact || settings.privacy_contact}
         </a>
       )}
     </article>

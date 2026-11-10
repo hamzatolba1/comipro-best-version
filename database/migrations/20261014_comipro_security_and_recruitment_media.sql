@@ -2,7 +2,7 @@ begin;
 alter table public.orders alter column status set default 'submitted';
 revoke update on public.messages,public.notifications from authenticated;
 grant update(read) on public.messages,public.notifications to authenticated;
-create function public.disabled_service_slugs() returns text[]
+create or replace function public.disabled_service_slugs() returns text[]
 language sql stable security definer set search_path = '' as $$
   select coalesce(array_agg(slug),array[]::text[]) from public.service_catalog where not enabled;
 $$;
@@ -12,12 +12,13 @@ drop policy if exists "user can insert their own profile" on public.profiles;
 create policy "user can insert their own profile" on public.profiles for insert to authenticated
   with check(auth.uid()=id and role='client' and not blocked);
 
-create table public.saved_services (
+create table if not exists public.saved_services (
   user_id uuid not null references auth.users(id) on delete cascade,
   service_slug text not null check(service_slug ~ '^[a-z0-9-]{1,100}$'),
   created_at timestamptz not null default now(), primary key(user_id,service_slug)
 );
 alter table public.saved_services enable row level security;
+drop policy if exists saved_services_owner on public.saved_services;
 create policy saved_services_owner on public.saved_services for all to authenticated
   using(user_id=auth.uid()) with check(user_id=auth.uid());
 grant select,insert,delete on public.saved_services to authenticated;
@@ -29,7 +30,7 @@ create policy "users can manage support tickets" on public.support_tickets for a
   using(user_id=auth.uid()) with check(user_id=auth.uid() and (order_id is null or exists(select 1 from public.orders where orders.id=order_id and orders.user_id=auth.uid())));
 revoke insert,update on public.support_tickets from authenticated;
 grant insert(user_id,order_id,subject,description,priority),update(subject,description,priority) on public.support_tickets to authenticated;
-create function public.notify_support_ticket() returns trigger
+create or replace function public.notify_support_ticket() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin
   insert into public.notifications(audience,type,title,body,href,metadata)
@@ -37,8 +38,9 @@ begin
   return new;
 end; $$;
 revoke all on function public.notify_support_ticket() from public;
+drop trigger if exists notify_support_ticket on public.support_tickets;
 create trigger notify_support_ticket after insert on public.support_tickets for each row execute function public.notify_support_ticket();
-create function public.respond_to_support(ticket uuid, response text, state text) returns void
+create or replace function public.respond_to_support(ticket uuid, response text, state text) returns void
 language plpgsql security definer set search_path = '' as $$
 begin
   if not public.is_admin(auth.uid()) then raise exception 'admin_required'; end if;
@@ -51,7 +53,7 @@ end; $$;
 revoke all on function public.respond_to_support(uuid,text,text) from public;
 grant execute on function public.respond_to_support(uuid,text,text) to authenticated;
 
-create function public.account_enabled(account uuid) returns boolean
+create or replace function public.account_enabled(account uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
   select exists(select 1 from public.profiles where id=account and not blocked);
 $$;
@@ -61,15 +63,16 @@ do $$
 declare entity text;
 begin
   foreach entity in array array['services','orders','messages','order_events','notifications','support_tickets','uploads','saved_services'] loop
+    execute format('drop policy if exists account_must_be_enabled on public.%I',entity);
     execute format('create policy account_must_be_enabled on public.%I as restrictive for all to authenticated using (public.account_enabled(auth.uid())) with check (public.account_enabled(auth.uid()))',entity);
   end loop;
 end; $$;
 
-create function public.notify_new_order() returns trigger
+create or replace function public.notify_new_order() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin
   insert into public.messages(order_id,sender_id,body)
-    values(new.id,new.user_id,'Order created for '||coalesce(new.service_title,'Service')||'. Requirements: '||coalesce(new.requirements,''));
+    values(new.id,new.user_id,left('Order created for '||coalesce(new.service_title,'Service')||'. Requirements: '||coalesce(new.requirements,''),5000));
   insert into public.order_events(order_id,actor_id,event_type,to_status,note)
     values(new.id,new.user_id,'order_created',new.status,'Order submitted for review.');
   insert into public.notifications(user_id,audience,type,title,body,href,metadata)
@@ -78,10 +81,11 @@ begin
   return new;
 end; $$;
 revoke all on function public.notify_new_order() from public;
+drop trigger if exists notify_new_order on public.orders;
 create trigger notify_new_order after insert on public.orders for each row execute function public.notify_new_order();
 
 drop policy if exists "anyone can create contact submissions" on public.contact_submissions;
-create function public.submit_contact(payload jsonb, actor uuid) returns uuid
+create or replace function public.submit_contact(payload jsonb, actor uuid) returns uuid
 language plpgsql security definer set search_path = '' as $$
 declare reference uuid;
 begin
@@ -95,7 +99,7 @@ end; $$;
 revoke all on function public.submit_contact(jsonb,uuid) from public,anon,authenticated;
 grant execute on function public.submit_contact(jsonb,uuid) to service_role;
 
-create function public.recruitment_sync_email() returns trigger
+create or replace function public.recruitment_sync_email() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin
   if new.email is distinct from old.email then
@@ -104,11 +108,15 @@ begin
   return new;
 end; $$;
 revoke all on function public.recruitment_sync_email() from public;
+drop trigger if exists recruitment_auth_email on auth.users;
 create trigger recruitment_auth_email after update of email on auth.users for each row execute function public.recruitment_sync_email();
 
 insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
 values('recruitment-media','recruitment-media',true,5242880,array['image/jpeg','image/png','image/webp'])
 on conflict(id) do nothing;
+drop policy if exists recruitment_media_read on storage.objects;
+drop policy if exists recruitment_media_insert on storage.objects;
+drop policy if exists recruitment_media_delete on storage.objects;
 create policy recruitment_media_read on storage.objects for select to anon,authenticated
   using(bucket_id='recruitment-media');
 create policy recruitment_media_insert on storage.objects for insert to authenticated

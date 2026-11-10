@@ -8,6 +8,9 @@ import { HowItWorks } from "@/components/sections/how-it-works";
 import { Problems } from "@/components/sections/problems";
 import { SocialProof } from "@/components/sections/social-proof";
 import { Solutions } from "@/components/sections/solutions";
+import type { Metadata } from "next";
+
+export const metadata: Metadata = { alternates: { canonical: "/" } };
 
 export default function Home() {
   return (

@@ -59,7 +59,27 @@ try {
       ),
       "page overflow",
     );
-    if (configuration.width >= 1280) {
+    assert.equal(
+      await page.locator('.site-header a[href="/recruitment"]').count(),
+      1,
+      "public members link is available",
+    );
+    assert.equal(
+      await page.getByTestId("home-members-cta").getAttribute("href"),
+      "/recruitment",
+      "homepage join CTA opens membership",
+    );
+    assert.equal(
+      await page.getByTestId("home-members-cta").count(),
+      1,
+      "homepage join CTA is visible in the page structure",
+    );
+    assert.equal(
+      await page.getByTestId("home-careers-cta").getAttribute("href"),
+      "/recrutement",
+      "homepage careers link stays separate",
+    );
+    if (configuration.width >= 1440) {
       const nav = page.getByRole("navigation", { name: "Main navigation" });
       assert.ok(await nav.isVisible());
       assert.equal(await nav.locator('[aria-current="page"]').count(), 1);
@@ -103,6 +123,7 @@ try {
       await toggle.click();
       const dialog = page.getByRole("dialog", { name: "Mobile navigation" });
       await dialog.waitFor();
+      assert.ok(await dialog.locator('a[href="/recruitment"]').isVisible());
       assert.ok(
         await dialog.evaluate((el) => el.contains(document.activeElement)),
         "menu keyboard focus",
@@ -116,7 +137,7 @@ try {
       await toggle.click();
       await dialog.getByRole("button", { name: "Français" }).click();
       await dialog
-        .getByRole("link", { name: "Recrutement", exact: true })
+        .getByRole("link", { name: "Carrières & collaborations", exact: true })
         .click();
       await page.waitForURL("**/recrutement");
       await dialog.waitFor({ state: "hidden" });

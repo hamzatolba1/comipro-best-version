@@ -14,6 +14,10 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { cookies } from "next/headers";
+import { LANGUAGE_COOKIE, languageFromCookie } from "@/i18n/locale";
+import { publicText } from "@/i18n/public";
+import { marketplaceText } from "@/i18n/marketplace";
 
 export async function generateStaticParams() {
   return catalogServices
@@ -45,6 +49,10 @@ export default async function ServiceDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  const cookieStore = await cookies();
+  const language = languageFromCookie(cookieStore.get(LANGUAGE_COOKIE)?.value);
+  const t = publicText[language].serviceDetail;
+  const market = marketplaceText[language];
   const service = await getPublicServiceBySlug(id);
 
   if (!service) notFound();
@@ -66,7 +74,7 @@ export default async function ServiceDetailPage({
           <div>
             <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-corporate-green/20 bg-corporate-green/10 px-4 py-2 text-xs font-black uppercase tracking-wider text-corporate-green">
               <Star className="h-4 w-4 fill-corporate-green" />
-              {service.category}
+              {market.categories[service.category] ?? service.category}
             </div>
             <h1 className="max-w-4xl text-4xl font-black tracking-tight sm:text-5xl lg:text-6xl">
               {service.title}
@@ -80,23 +88,23 @@ export default async function ServiceDetailPage({
                 href={`/services/${service.slug}/order`}
                 className="inline-flex items-center gap-2 rounded-full bg-corporate-green px-6 py-3 text-sm font-black text-white shadow-lg transition hover:bg-corporate-green-hover"
               >
-                Order this service
+                {t.order}
                 <ArrowRight className="h-4 w-4" />
               </Link>
               <Link
                 href="/support"
                 className="inline-flex items-center gap-2 rounded-full border border-border bg-background px-6 py-3 text-sm font-black text-foreground transition hover:bg-muted"
               >
-                Ask support
+                {t.support}
               </Link>
             </div>
 
             <div className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-4">
               {[
-                ["Type", service.type === "offline" ? "Offline" : "Online"],
-                ["Pricing", service.priceFrom],
-                ["Delivery", service.delivery],
-                ["Countries", service.countries?.join(", ") ?? "Global"],
+                [t.type, service.type === "offline" ? t.offline : t.online],
+                [t.pricing, service.priceFrom],
+                [t.delivery, service.delivery],
+                [t.countries, service.countries?.map((country) => market.countryNames[country]).join(", ") ?? t.global],
               ].map(([label, value]) => (
                 <div
                   key={label}
@@ -121,10 +129,10 @@ export default async function ServiceDetailPage({
             <div className="absolute bottom-0 left-0 right-0 p-6 text-white">
               <div className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold backdrop-blur">
                 <ShieldCheck className="h-4 w-4" />
-                Verified Comipro workflow
+                {t.verified}
               </div>
               <h2 className="mt-3 text-2xl font-black">
-                A guided order from brief to delivery.
+                {t.guided}
               </h2>
             </div>
           </div>
@@ -132,7 +140,7 @@ export default async function ServiceDetailPage({
 
         <div className="mt-16 grid gap-6 lg:grid-cols-3">
           <div className="rounded-3xl border border-border/60 bg-white p-6 shadow-sm dark:bg-[#1D2027]">
-            <h2 className="text-xl font-black">What is included</h2>
+            <h2 className="text-xl font-black">{t.included}</h2>
             <div className="mt-5 space-y-3">
               {service.features.map((feature) => (
                 <div
@@ -147,7 +155,7 @@ export default async function ServiceDetailPage({
           </div>
 
           <div className="rounded-3xl border border-border/60 bg-white p-6 shadow-sm dark:bg-[#1D2027]">
-            <h2 className="text-xl font-black">Business benefits</h2>
+            <h2 className="text-xl font-black">{t.benefits}</h2>
             <div className="mt-5 space-y-3">
               {service.benefits.map((benefit) => (
                 <div key={benefit} className="flex items-start gap-3">
@@ -161,7 +169,7 @@ export default async function ServiceDetailPage({
           </div>
 
           <div className="rounded-3xl border border-border/60 bg-white p-6 shadow-sm dark:bg-[#1D2027]">
-            <h2 className="text-xl font-black">Process</h2>
+            <h2 className="text-xl font-black">{t.process}</h2>
             <div className="mt-5 space-y-4">
               {service.process.map((step, index) => (
                 <div key={step} className="flex gap-3">
@@ -171,7 +179,7 @@ export default async function ServiceDetailPage({
                   <div>
                     <p className="font-bold">{step}</p>
                     <p className="text-xs text-muted-foreground">
-                      Tracked from your dashboard.
+                      {t.tracked}
                     </p>
                   </div>
                 </div>
@@ -184,26 +192,25 @@ export default async function ServiceDetailPage({
           <div className="rounded-[2rem] border border-border/60 bg-[#101318] p-8 text-white shadow-xl">
             <div className="mb-5 inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 text-xs font-bold text-emerald-200">
               <Clock className="h-4 w-4" />
-              Order tracking
+              {t.orderTracking}
             </div>
             <h2 className="text-3xl font-black">
-              Place the order, upload payment proof, and follow every status.
+              {t.trackingTitle}
             </h2>
             <p className="mt-4 text-sm leading-relaxed text-white/65">
-              Orders support cash and bank transfer, payment verification,
-              timeline updates, and support messages.
+              {t.trackingDescription}
             </p>
             <Link
               href={`/services/${service.slug}/order`}
               className="mt-6 inline-flex items-center gap-2 rounded-full bg-white px-5 py-3 text-sm font-black text-black"
             >
-              Continue to order
+              {t.continue}
               <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
 
           <div className="rounded-[2rem] border border-border/60 bg-white p-8 shadow-sm dark:bg-[#1D2027]">
-            <h2 className="text-2xl font-black">FAQ</h2>
+            <h2 className="text-2xl font-black">{t.faq}</h2>
             <div className="mt-5 space-y-4">
               {service.faqs.map((faq) => (
                 <details
@@ -228,18 +235,18 @@ export default async function ServiceDetailPage({
               <div>
                 <div className="flex items-center gap-2 text-sm font-black text-corporate-green">
                   <Globe2 className="h-4 w-4" />
-                  Country availability
+                  {t.countryAvailability}
                 </div>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  This offline service is available in{" "}
-                  {service.countries?.join(", ")}.
+                  {t.availableIn}{" "}
+                  {service.countries?.map((country) => market.countryNames[country]).join(", ")}.
                 </p>
               </div>
               <Link
                 href="/countries"
                 className="rounded-full bg-corporate-green px-5 py-3 text-sm font-black text-white"
               >
-                View countries
+                {t.viewCountries}
               </Link>
             </div>
           </div>
@@ -249,17 +256,17 @@ export default async function ServiceDetailPage({
           <div className="mb-6 flex items-end justify-between gap-4">
             <div>
               <p className="text-sm font-bold uppercase tracking-wider text-corporate-green">
-                Related services
+                {t.related}
               </p>
               <h2 className="mt-1 text-3xl font-black">
-                Explore similar solutions
+                {t.similar}
               </h2>
             </div>
             <Link
               href="/services"
               className="hidden text-sm font-bold text-corporate-green hover:underline sm:inline"
             >
-              View all
+              {t.viewAll}
             </Link>
           </div>
           <div className="grid gap-5 md:grid-cols-3">
@@ -276,7 +283,7 @@ export default async function ServiceDetailPage({
                 />
                 <div className="p-5">
                   <p className="text-xs font-bold uppercase tracking-wider text-corporate-green">
-                    {item.category}
+                    {market.categories[item.category] ?? item.category}
                   </p>
                   <h3 className="mt-2 text-lg font-black">{item.title}</h3>
                   <p className="mt-2 line-clamp-2 text-sm text-muted-foreground">

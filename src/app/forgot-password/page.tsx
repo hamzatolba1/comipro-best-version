@@ -4,9 +4,13 @@ import { createClient } from "@/lib/supabase/client";
 import { ArrowRight, Loader2, Mail } from "lucide-react";
 import Link from "next/link";
 import React from "react";
+import { useLanguage } from "@/i18n/language-context";
+import { authText } from "@/i18n/auth";
 
 export default function ForgotPasswordPage() {
   const supabase = React.useMemo(() => createClient(), []);
+  const { language } = useLanguage();
+  const t = authText[language];
   const [email, setEmail] = React.useState("");
   const [error, setError] = React.useState("");
   const [notice, setNotice] = React.useState("");
@@ -27,36 +31,36 @@ export default function ForgotPasswordPage() {
     if (resetError) {
       setError(
         resetError.message.toLowerCase().includes("rate limit")
-          ? "Email rate limit exceeded. Please wait a few minutes, then request one new reset link and use only the newest email."
-          : resetError.message
+          ? t.rateLimit
+          : t.resetFailed
       );
       return;
     }
 
-    setNotice("Password reset email sent. Open the newest email link, then choose a new password.");
+    setNotice(t.resetSent);
   };
 
   return (
-    <main className="min-h-screen bg-background px-4 py-24 sm:px-6">
+    <main lang={language} dir={language === "ar" ? "rtl" : "ltr"} className="min-h-screen bg-background px-4 py-24 sm:px-6">
       <section className="mx-auto flex min-h-[calc(100vh-12rem)] max-w-md items-center justify-center">
         <form onSubmit={submit} className="w-full rounded-[2rem] border border-border/60 bg-white p-6 shadow-sm dark:bg-[#1D2027] sm:p-8">
           <div className="text-center">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-corporate-green/10 text-corporate-green">
               <Mail className="h-6 w-6" />
             </div>
-            <h1 className="mt-5 text-3xl font-black tracking-tight">Forgot password</h1>
-            <p className="mt-2 text-sm text-muted-foreground">Enter your email and use only the newest reset link you receive.</p>
+            <h1 className="mt-5 text-3xl font-black tracking-tight">{t.forgotTitle}</h1>
+            <p className="mt-2 text-sm text-muted-foreground">{t.forgotDescription}</p>
           </div>
 
           <label className="mt-8 block space-y-2">
-            <span className="text-sm font-bold">Email address</span>
+            <span className="text-sm font-bold">{t.email}</span>
             <input
               type="email"
               value={email}
               onChange={(event) => setEmail(event.target.value)}
               required
               className="h-12 w-full rounded-2xl border border-border bg-background px-4 outline-none focus:ring-2 focus:ring-corporate-green"
-              placeholder="you@company.com"
+              placeholder={t.emailPlaceholder}
             />
           </label>
 
@@ -65,11 +69,11 @@ export default function ForgotPasswordPage() {
 
           <button type="submit" disabled={loading} className="mt-6 inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-corporate-green px-6 font-black text-white shadow-sm transition hover:bg-corporate-green-hover disabled:opacity-60">
             {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}
-            Send reset link
+            {t.sendReset}
           </button>
 
           <Link href="/login" className="mt-6 block text-center text-sm font-bold text-corporate-green hover:underline">
-            Back to login
+            {t.backLogin}
           </Link>
         </form>
       </section>

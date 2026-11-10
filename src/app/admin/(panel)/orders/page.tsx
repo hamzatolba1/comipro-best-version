@@ -2,6 +2,7 @@ import { AdminOrdersManager } from "@/components/admin/admin-orders-manager";
 import { AdminSimplePage } from "@/components/admin/admin-simple-page";
 import { createClient } from "@/lib/supabase/server";
 import { PackageCheck } from "lucide-react";
+import { assertQuerySucceeded } from "@/lib/server/query";
 
 type AdminOrderRow = {
   id: string;
@@ -20,11 +21,12 @@ type AdminOrderRow = {
 
 export default async function AdminOrdersPage() {
   const supabase = await createClient();
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("orders")
     .select("id, user_id, order_reference, service_title, service_type, country, city, requirements, status, payment_method, payment_status, created_at")
     .order("created_at", { ascending: false })
-    .limit(100);
+    .limit(25);
+  assertQuerySucceeded(error, "admin.orders");
 
   return (
     <AdminSimplePage

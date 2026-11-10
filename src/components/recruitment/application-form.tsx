@@ -2,25 +2,17 @@
 import React from "react";
 import Link from "next/link";
 import { Send, CheckCircle2, LoaderCircle } from "lucide-react";
-import { PhoneField, recruitmentRequest } from "./shared";
+import { PhoneField, recruitmentRequest, useRecruitmentLanguage } from "./shared";
+import { careerCopy } from "@/lib/recruitment/career-copy";
 import {
   applicationSchema,
   applicationCategories,
-  categoryLabels,
-  applicationConsent,
 } from "@/lib/recruitment/applications";
 
-const messages: Record<string, string> = {
-  invalid: "Vérifiez les champs indiqués et votre numéro de téléphone.",
-  setup:
-    "Les candidatures sont momentanément indisponibles. Vos informations restent dans ce formulaire. Réessayez plus tard ou contactez-nous.",
-  limit: "Trop de tentatives. Patientez une minute avant de réessayer.",
-  conflict:
-    "Cette demande a déjà été envoyée avec d’autres informations. Rechargez la page pour une nouvelle candidature.",
-  failed:
-    "L’envoi n’a pas abouti. Vos informations sont conservées ; vous pouvez réessayer.",
-};
 export function ApplicationForm() {
+  const { language } = useRecruitmentLanguage();
+  const t = careerCopy[language];
+  const messages: Record<string, string> = t.errors;
   const [phone, setPhone] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
@@ -44,6 +36,7 @@ export function ApplicationForm() {
       experience: String(form.get("experience") ?? ""),
       motivation: String(form.get("motivation") ?? ""),
       consent: form.get("consent") === "on",
+      language,
     };
     const parsed = applicationSchema.safeParse(payload);
     if (!parsed.success) {
@@ -73,18 +66,16 @@ export function ApplicationForm() {
       <section className="space-y-5 py-8" role="status" aria-live="polite">
         <CheckCircle2 className="text-corporate-green" size={40} />
         <h2 className="text-2xl font-bold">
-          Votre candidature a bien été enregistrée.
+          {t.success}
         </h2>
         <p className="leading-relaxed text-muted-foreground">
-          L’équipe COMIPRO examinera votre demande et vous contactera si votre
-          profil correspond à une opportunité. Aucune acceptation automatique
-          n’est effectuée.
+          {t.confirmation}
         </p>
         <p className="break-all text-sm">
-          Référence : <strong>{reference}</strong>
+          {t.reference} : <strong>{reference}</strong>
         </p>
         <Link href="/services" className="r-secondary">
-          Découvrir nos services
+          {t.services}
         </Link>
       </section>
     );
@@ -93,13 +84,15 @@ export function ApplicationForm() {
     <form
       onSubmit={submit}
       className="space-y-6"
-      aria-label="Candidature COMIPRO"
+      aria-label={t.title}
+      dir={language === "ar" ? "rtl" : "ltr"}
+      lang={language}
       aria-busy={busy}
     >
       <div>
-        <h2 className="text-xl font-bold">Votre candidature</h2>
+        <h2 className="text-xl font-bold">{t.form}</h2>
         <p className="mt-2 text-sm text-muted-foreground">
-          Les champs marqués d’un astérisque sont obligatoires.
+          {t.required}
         </p>
       </div>
       {error && (
@@ -110,19 +103,19 @@ export function ApplicationForm() {
           <p>{messages[error] ?? messages.failed}</p>
           {fields.length > 0 && (
             <p className="mt-2">
-              Champs à vérifier :{" "}
+              {t.fields} :{" "}
               {fields
                 .map(
                   (v) =>
                     ({
-                      full_name: "nom complet",
-                      phone: "téléphone",
-                      email: "e-mail",
-                      city: "ville",
-                      category: "domaine",
-                      consent: "consentement",
-                      experience: "expérience",
-                      motivation: "motivation",
+                      full_name: t.full_name,
+                      phone: t.phone,
+                      email: t.email,
+                      city: t.city,
+                      category: t.category,
+                      consent: t.consentLabel,
+                      experience: t.experience,
+                      motivation: t.motivation,
                     })[v] ?? v,
                 )
                 .join(", ")}
@@ -132,7 +125,7 @@ export function ApplicationForm() {
       )}
       <fieldset disabled={busy} className="grid gap-5 disabled:opacity-70">
         <label className="grid gap-2 text-sm font-semibold">
-          Nom complet *
+          {t.full_name} *
           <input
             className="r-input"
             name="full_name"
@@ -144,9 +137,9 @@ export function ApplicationForm() {
           />
         </label>
         <div className="grid gap-5 sm:grid-cols-2">
-          <PhoneField value={phone} onChange={setPhone} label="Téléphone *" />
+          <PhoneField value={phone} onChange={setPhone} label={`${t.phone} *`} />
           <label className="grid gap-2 text-sm font-semibold">
-            Ville / localisation *
+            {t.city} *
             <input
               className="r-input"
               name="city"
@@ -159,7 +152,7 @@ export function ApplicationForm() {
           </label>
         </div>
         <label className="grid gap-2 text-sm font-semibold">
-          Adresse e-mail (facultative)
+          {t.email}
           <input
             className="r-input"
             name="email"
@@ -170,7 +163,7 @@ export function ApplicationForm() {
           />
         </label>
         <label className="grid gap-2 text-sm font-semibold">
-          Domaine de candidature *
+          {t.category} *
           <select
             className="r-input"
             name="category"
@@ -179,17 +172,17 @@ export function ApplicationForm() {
             aria-invalid={invalid("category")}
           >
             <option value="" disabled>
-              Choisir un domaine
+              {t.choose}
             </option>
             {applicationCategories.map((v) => (
               <option key={v} value={v}>
-                {categoryLabels[v]}
+                {t.categories[v]}
               </option>
             ))}
           </select>
         </label>
         <label className="grid gap-2 text-sm font-semibold">
-          Expérience professionnelle (facultative)
+          {t.experience}
           <textarea
             name="experience"
             className="r-input min-h-28"
@@ -199,7 +192,7 @@ export function ApplicationForm() {
           />
         </label>
         <label className="grid gap-2 text-sm font-semibold">
-          Motivation / informations complémentaires (facultatives)
+          {t.motivation}
           <textarea
             name="motivation"
             className="r-input min-h-28"
@@ -217,9 +210,9 @@ export function ApplicationForm() {
             aria-invalid={invalid("consent")}
           />
           <span>
-            {applicationConsent}{" "}
+            {t.consent}{" "}
             <Link href="/recrutement/confidentialite" className="underline">
-              Confidentialité des candidatures.
+              {t.privacy}.
             </Link>
           </span>
         </label>
@@ -233,7 +226,7 @@ export function ApplicationForm() {
           ) : (
             <Send size={18} />
           )}
-          {busy ? "Envoi en cours…" : "Envoyer ma candidature"}
+          {busy ? t.sending : t.submit}
         </button>
       </fieldset>
     </form>

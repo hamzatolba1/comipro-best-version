@@ -4,6 +4,9 @@ import Link from "next/link";
 import { Bell, Check } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { isSafeRelativePath } from "@/lib/validation/shared";
+import { useRealtimeRefresh } from "@/lib/realtime/use-realtime-refresh";
+import { useLanguage } from "@/i18n/language-context";
+import { dashboardPageText } from "@/i18n/dashboard-pages";
 type Notification = {
   id: string;
   title: string;
@@ -16,7 +19,19 @@ export default function NotificationsPage() {
   const supabase = React.useMemo(() => createClient(), []);
   const [items, setItems] = React.useState<Notification[]>([]);
   const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState("");
+  const [error, setError] = React.useState<"" | "load" | "update">("");
+  const { language } = useLanguage();
+  const copy = dashboardPageText[language].notifications;
+  const [userId, setUserId] = React.useState(""),
+    [revision, setRevision] = React.useState(0);
+  useRealtimeRefresh(
+    "client-notifications",
+    [{ table: "notifications", filter: `user_id=eq.${userId}` }],
+    async () => {
+      setRevision((v) => v + 1);
+    },
+    Boolean(userId),
+  );
   React.useEffect(() => {
     let active = true;
     async function load() {
@@ -27,6 +42,7 @@ export default function NotificationsPage() {
         if (active) setLoading(false);
         return;
       }
+      if (active) setUserId(user.id);
       const { data, error: failure } = await supabase
         .from("notifications")
         .select("id,title,body,href,read,created_at")
@@ -35,46 +51,46 @@ export default function NotificationsPage() {
         .limit(100);
       if (active) {
         setItems(data ?? []);
-        setError(failure ? "Could not load notifications." : "");
+        setError(failure ? "load" : "");
         setLoading(false);
       }
     }
-    void load();
-    const channel = supabase
-      .channel("client-notifications")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "notifications" },
-        () => void load(),
-      )
-      .subscribe();
+    void load().catch(() => {
+      if (active) {
+        setError("load");
+        setLoading(false);
+      }
+    });
     return () => {
       active = false;
-      void supabase.removeChannel(channel);
     };
-  }, [supabase]);
+  }, [supabase, revision]);
   async function markRead(id: string) {
-    const { error } = await supabase
-      .from("notifications")
-      .update({ read: true })
-      .eq("id", id);
-    if (error) setError("Could not update this notification.");
-    else
-      setItems((previous) =>
-        previous.map((item) =>
-          item.id === id ? { ...item, read: true } : item,
-        ),
-      );
+    try {
+      const { error } = await supabase
+        .from("notifications")
+        .update({ read: true })
+        .eq("id", id);
+      if (error) setError("update");
+      else
+        setItems((previous) =>
+          previous.map((item) =>
+            item.id === id ? { ...item, read: true } : item,
+          ),
+        );
+    } catch {
+      setError("update");
+    }
   }
   return (
     <div className="space-y-6">
       <h1 className="flex items-center gap-3 text-3xl font-bold">
         <Bell />
-        Notifications
+        {copy.title}
       </h1>
       {error && (
         <p role="alert" className="text-red-600">
-          {error}
+          {error === "load" ? copy.loadError : copy.updateError}
         </p>
       )}
       {loading ? (
@@ -90,11 +106,11 @@ export default function NotificationsPage() {
                 className="font-semibold hover:underline"
                 href={isSafeRelativePath(item.href, "/dashboard/orders")}
               >
-                {item.title}
+                <bdi dir="auto">{item.title}</bdi>
               </Link>
-              <p className="mt-2 text-sm text-muted-foreground">{item.body}</p>
+              <p dir="auto" className="mt-2 text-sm text-muted-foreground">{item.body}</p>
               <time className="mt-2 block text-xs text-muted-foreground">
-                {new Date(item.created_at).toLocaleString()}
+                {new Date(item.created_at).toLocaleString(language)}
               </time>
             </div>
             {!item.read && (
@@ -103,14 +119,14 @@ export default function NotificationsPage() {
                 onClick={() => markRead(item.id)}
               >
                 <Check size={16} />
-                Mark as read
+                {copy.markRead}
               </button>
             )}
           </article>
         ))
       ) : (
         <p className="py-10 text-center text-muted-foreground">
-          No notifications yet.
+          {copy.empty}
         </p>
       )}
     </div>

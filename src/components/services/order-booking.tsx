@@ -16,9 +16,12 @@ import {
   Upload,
 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { useLanguage } from "@/i18n/language-context";
+import { dashboardPageText } from "@/i18n/dashboard-pages";
+import { marketplaceText } from "@/i18n/marketplace";
 
 export default function OrderBookingPage({
   service,
@@ -26,6 +29,9 @@ export default function OrderBookingPage({
   service: CatalogService;
 }) {
   const router = useRouter();
+  const { language } = useLanguage();
+  const t = dashboardPageText[language].serviceOrder;
+  const market = marketplaceText[language];
   const supabase = useMemo(() => createClient(), []);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
   const [country, setCountry] = useState<Country | "">("");
@@ -36,6 +42,7 @@ export default function OrderBookingPage({
   );
   const [paymentProofUrl, setPaymentProofUrl] = useState("");
   const [saving, setSaving] = useState(false);
+  const submission = useRef<{ payload: string; key: string } | null>(null);
 
   useEffect(() => {
     supabase.auth
@@ -47,12 +54,12 @@ export default function OrderBookingPage({
     return (
       <main className="min-h-screen bg-background pt-32">
         <div className="mx-auto max-w-3xl px-6 text-center">
-          <h1 className="text-3xl font-black">Service not found</h1>
+          <h1 className="text-3xl font-black">{t.notFound}</h1>
           <Link
             href="/services"
             className="mt-6 inline-flex rounded-full bg-corporate-green px-5 py-3 font-bold text-white"
           >
-            Back to services
+            {t.backToServices}
           </Link>
         </div>
       </main>
@@ -63,6 +70,7 @@ export default function OrderBookingPage({
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (saving) return;
 
     if (!isAuthenticated) {
       router.push(`/login?next=/services/${service.slug}/order`);
@@ -70,44 +78,42 @@ export default function OrderBookingPage({
     }
 
     if (service.type === "offline" && !country) {
-      toast.error("Please select the country for this offline service.");
+      toast.error(t.needCountry);
       return;
     }
 
     if (!requirements.trim()) {
-      toast.error("Please describe what you need.");
+      toast.error(t.needBrief);
       return;
     }
 
     setSaving(true);
     try {
+      const payload = JSON.stringify({
+        service_slug: service.slug,
+        country: country || null,
+        city: city || null,
+        requirements,
+        payment_method: paymentMethod,
+        payment_proof_url: paymentProofUrl || null,
+      });
+      if (submission.current?.payload !== payload) submission.current = { payload, key: crypto.randomUUID() };
       const response = await fetch("/api/orders", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          service_slug: service.slug,
-          service_title: service.title,
-          service_type: service.type,
-          country: country || null,
-          city: city || null,
-          requirements,
-          payment_method: paymentMethod,
-          payment_proof_url: paymentProofUrl || null,
-        }),
+        headers: { "Content-Type": "application/json", "Idempotency-Key": submission.current.key },
+        body: payload,
       });
 
-      const body = await response.json();
-
       if (!response.ok) {
-        toast.error(body.error || "Could not create order.");
+        toast.error(t.failed);
         return;
       }
 
-      toast.success("Order created. You can track it from your dashboard.");
+      toast.success(t.created);
       router.push("/dashboard/orders");
       router.refresh();
     } catch {
-      toast.error("Connection failed. Please try again.");
+      toast.error(t.connectionError);
     } finally {
       setSaving(false);
     }
@@ -121,7 +127,7 @@ export default function OrderBookingPage({
           className="mb-8 inline-flex items-center gap-2 text-sm font-bold text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="h-4 w-4" />
-          Back to service
+          {t.backToService}
         </Link>
 
         <div className="grid gap-8 lg:grid-cols-[1fr_380px]">
@@ -129,14 +135,13 @@ export default function OrderBookingPage({
             <div className="rounded-[2rem] border border-border/60 bg-white p-6 shadow-sm dark:bg-[#1D2027] sm:p-8">
               <div className="mb-8">
                 <p className="text-sm font-bold uppercase tracking-wider text-corporate-green">
-                  Order request
+                  {t.title}
                 </p>
                 <h1 className="mt-2 text-3xl font-black tracking-tight sm:text-4xl">
                   {service.title}
                 </h1>
                 <p className="mt-3 text-muted-foreground">
-                  Tell us what you need. The Comipro team will review the scope,
-                  payment status, and timeline.
+                  {t.intro}
                 </p>
               </div>
 
@@ -146,24 +151,23 @@ export default function OrderBookingPage({
                     <Lock className="mt-0.5 h-5 w-5 shrink-0" />
                     <div>
                       <p className="font-black">
-                        Login is required only to place the order.
+                        {t.loginOnly}
                       </p>
                       <p className="mt-1 text-sm opacity-80">
-                        You can keep browsing services publicly. To submit this
-                        request, sign in or create an account.
+                        {t.publicBrowse}
                       </p>
                       <div className="mt-4 flex flex-wrap gap-3">
                         <Link
                           href={`/login?next=/services/${service.slug}/order`}
                           className="rounded-full bg-corporate-green px-4 py-2 text-sm font-bold text-white"
                         >
-                          Login
+                          {t.login}
                         </Link>
                         <Link
                           href="/signup"
                           className="rounded-full bg-white px-4 py-2 text-sm font-bold text-yellow-950 shadow-sm"
                         >
-                          Create account
+                          {t.createAccount}
                         </Link>
                       </div>
                     </div>
@@ -174,7 +178,7 @@ export default function OrderBookingPage({
               <div className="grid gap-5 sm:grid-cols-2">
                 <div className="space-y-2">
                   <label className="text-sm font-bold">
-                    Country{" "}
+                    {t.country}{" "}
                     {service.type === "offline" && (
                       <span className="text-red-500">*</span>
                     )}
@@ -186,20 +190,20 @@ export default function OrderBookingPage({
                     }
                     className="h-12 w-full rounded-2xl border border-border bg-background px-4 font-medium outline-none focus:ring-2 focus:ring-corporate-green"
                   >
-                    <option value="">Select country</option>
+                    <option value="">{t.selectCountry}</option>
                     {availableCountries.map((item) => (
                       <option key={item} value={item}>
-                        {item}
+                        {market.countryNames[item]}
                       </option>
                     ))}
                   </select>
                 </div>
                 <div className="space-y-2">
-                  <label className="text-sm font-bold">City / location</label>
+                  <label className="text-sm font-bold">{t.city}</label>
                   <input
                     value={city}
                     onChange={(event) => setCity(event.target.value)}
-                    placeholder="Casablanca, Paris..."
+                    placeholder={t.locationPlaceholder}
                     className="h-12 w-full rounded-2xl border border-border bg-background px-4 font-medium outline-none focus:ring-2 focus:ring-corporate-green"
                   />
                 </div>
@@ -207,13 +211,13 @@ export default function OrderBookingPage({
 
               <div className="mt-5 space-y-2">
                 <label className="text-sm font-bold">
-                  Project brief <span className="text-red-500">*</span>
+                  {t.brief} <span className="text-red-500">*</span>
                 </label>
                 <textarea
                   value={requirements}
                   onChange={(event) => setRequirements(event.target.value)}
                   rows={6}
-                  placeholder="Describe your goals, target audience, current situation, deadlines, and anything the team should know..."
+                  placeholder={t.briefPlaceholder}
                   className="w-full rounded-2xl border border-border bg-background px-4 py-3 font-medium outline-none focus:ring-2 focus:ring-corporate-green"
                 />
               </div>
@@ -221,23 +225,23 @@ export default function OrderBookingPage({
 
             <div className="rounded-[2rem] border border-border/60 bg-white p-6 shadow-sm dark:bg-[#1D2027] sm:p-8">
               <p className="text-sm font-bold uppercase tracking-wider text-corporate-green">
-                Payment method
+                {t.paymentMethod}
               </p>
               <h2 className="mt-2 text-2xl font-black">
-                Choose how you want to pay
+                {t.choosePayment}
               </h2>
               <div className="mt-5 grid gap-4 sm:grid-cols-2">
                 {[
                   {
                     key: "cash",
-                    label: "Cash payment",
-                    description: "Pay in cash after team confirmation.",
+                    label: t.cash,
+                    description: t.cashDescription,
                     icon: <Banknote className="h-5 w-5" />,
                   },
                   {
                     key: "bank_transfer",
-                    label: "Bank Transfer",
-                    description: "Transfer to Comipro, then upload proof.",
+                    label: t.transfer,
+                    description: t.transferDescription,
                     icon: <CreditCard className="h-5 w-5" />,
                   },
                 ].map((item) => (
@@ -247,7 +251,7 @@ export default function OrderBookingPage({
                     onClick={() =>
                       setPaymentMethod(item.key as "cash" | "bank_transfer")
                     }
-                    className={`rounded-3xl border p-5 text-left transition ${
+                    className={`rounded-3xl border p-5 text-start transition ${
                       paymentMethod === item.key
                         ? "border-corporate-green bg-corporate-green/10"
                         : "border-border hover:bg-muted"
@@ -268,11 +272,9 @@ export default function OrderBookingPage({
 
               {paymentMethod === "bank_transfer" && (
                 <div className="mt-5 rounded-3xl border border-border bg-muted/50 p-5">
-                  <p className="font-black">Bank transfer instructions</p>
+                  <p className="font-black">{t.transferInstructions}</p>
                   <p className="mt-2 text-sm text-muted-foreground">
-                    Use your order ID as transfer reference after the order is
-                    created. If you already have proof, paste an image/document
-                    URL below.
+                    {t.transferInfo}
                   </p>
                   <div className="mt-4 flex items-center gap-3 rounded-2xl border border-dashed border-border bg-background p-4">
                     <Upload className="h-5 w-5 text-corporate-green" />
@@ -281,7 +283,7 @@ export default function OrderBookingPage({
                       onChange={(event) =>
                         setPaymentProofUrl(event.target.value)
                       }
-                      placeholder="Payment proof URL (optional)"
+                      placeholder={t.paymentProof}
                       className="min-w-0 flex-1 bg-transparent text-sm font-medium outline-none"
                     />
                   </div>
@@ -299,7 +301,11 @@ export default function OrderBookingPage({
               ) : (
                 <Check className="h-5 w-5" />
               )}
-              {isAuthenticated ? "Create order" : "Login to continue"}
+              {saving
+                ? t.saving
+                : isAuthenticated
+                  ? t.createOrder
+                  : t.loginContinue}
             </button>
           </form>
 
@@ -310,7 +316,7 @@ export default function OrderBookingPage({
               className="h-44 w-full rounded-3xl object-cover"
             />
             <p className="mt-5 text-xs font-bold uppercase tracking-wider text-corporate-green">
-              {service.category}
+              {market.categories[service.category] ?? service.category}
             </p>
             <h2 className="mt-2 text-2xl font-black">{service.title}</h2>
             <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
@@ -318,20 +324,20 @@ export default function OrderBookingPage({
             </p>
             <div className="mt-6 space-y-3 border-y border-border/60 py-5">
               <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">Pricing</span>
+                <span className="text-muted-foreground">{t.pricing}</span>
                 <span className="font-black">{service.priceFrom}</span>
               </div>
               <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">Delivery</span>
+                <span className="text-muted-foreground">{t.delivery}</span>
                 <span className="font-black">{service.delivery}</span>
               </div>
               <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">Status</span>
-                <span className="font-black">Pending review</span>
+                <span className="text-muted-foreground">{t.status}</span>
+                <span className="font-black">{t.pendingReview}</span>
               </div>
             </div>
             <div className="mt-5 rounded-2xl bg-corporate-green/10 p-4 text-sm text-corporate-green">
-              Your order timeline will appear in the dashboard after submission.
+              {t.timeline}
             </div>
           </aside>
         </div>

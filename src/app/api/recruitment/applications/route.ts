@@ -1,19 +1,24 @@
+import { z } from "zod";
 import {
   applicationSchema,
   applicationUpdateSchema,
   applicationFiltersSchema,
   applicationStatuses,
   applicationConsent,
+  applicationConsentArabic,
+  applicationConsentEnglish,
   applicationConsentVersion,
 } from "@/lib/recruitment/applications";
 import {
   guardRecruitment,
   readJson,
-  recruitmentSession,
   hashToken,
   apiError,
 } from "@/lib/recruitment/server";
 import { createPrivilegedClient } from "@/lib/supabase/admin";
+import { requireCapability, portalRequestError } from "@/lib/opportunities/server";
+import { assertSameOrigin } from "@/lib/security/request-guards";
+import { requireAdminApi } from "@/lib/auth/server";
 
 export async function POST(request: Request) {
   const denied = await guardRecruitment(request, "applications", 5);
@@ -41,7 +46,12 @@ export async function POST(request: Request) {
         details: {
           ...details,
           consent_version: applicationConsentVersion,
-          consent_text: applicationConsent,
+          consent_text:
+            details.language === "ar"
+              ? applicationConsentArabic
+              : details.language === "en"
+                ? applicationConsentEnglish
+                : applicationConsent,
         },
       },
     );
@@ -57,14 +67,14 @@ export async function POST(request: Request) {
   } catch (error) {
     return error instanceof Error && error.message === "setup"
       ? apiError("setup", 503)
-      : apiError("invalid", 400);
+      : portalRequestError(error);
   }
 }
 
 export async function GET(request: Request) {
   try {
-    const session = await recruitmentSession(true);
-    if (session.error) return apiError("credentials", session.status);
+    const session = await requireCapability("recruitment.read");
+    if (session.error) return apiError(session.error, session.status);
     const f = applicationFiltersSchema.parse(
       Object.fromEntries(new URL(request.url).searchParams),
     );
@@ -98,7 +108,7 @@ export async function GET(request: Request) {
     const search = f.search.replace(/[^\p{L}\p{N}@.+ -]/gu, "").trim();
     if (search)
       query = query.or(
-        `full_name.ilike.%${search}%,phone.ilike.%${search}%,email.ilike.%${search}%`,
+        `full_name.ilike.%${search}%,phone.ilike.%${search}%,email.ilike.%${search}%,city.ilike.%${search}%`,
       );
     if (f.status) query = query.eq("status", f.status);
     if (f.category) query = query.eq("category", f.category);
@@ -146,8 +156,8 @@ export async function PATCH(request: Request) {
   const denied = await guardRecruitment(request, "application-admin", 30);
   if (denied) return denied;
   try {
-    const session = await recruitmentSession(true);
-    if (session.error) return apiError("credentials", session.status);
+    const session = await requireCapability("recruitment.update");
+    if (session.error) return apiError(session.error, session.status);
     const value = applicationUpdateSchema.parse(await readJson(request));
     const { error } = await session.supabase.rpc(
       "update_recruitment_application",
@@ -166,5 +176,45 @@ export async function PATCH(request: Request) {
       : Response.json({ ok: true });
   } catch {
     return apiError("invalid", 400);
+  }
+}
+
+export async function DELETE(request: Request) {
+  const denied = assertSameOrigin(request);
+  if (denied) return denied;
+  const session = await requireAdminApi();
+  if (session.error) return apiError(session.error, session.status);
+  if (session.profile?.role !== "super_admin") {
+    return apiError("Only the Super Admin can permanently delete job applications.", 403);
+  }
+
+  try {
+    const parsed = z.object({ id: z.uuid(), confirmation: z.literal("DELETE") }).strict().safeParse(await readJson(request));
+    if (!parsed.success) return apiError("Confirm the application deletion before continuing.", 400);
+    const database = createPrivilegedClient();
+    const { data: deleted, error } = await database.from("recruitment_applications")
+      .delete()
+      .eq("id", parsed.data.id)
+      .select("id")
+      .maybeSingle();
+    if (error) {
+      console.error("[comipro:candidate-delete]", { code: error.code ?? "unknown" });
+      return apiError("The application could not be deleted.", 503);
+    }
+    if (!deleted) return apiError("Application not found.", 404);
+
+    const { error: auditError } = await database.from("admin_activity_logs").insert({
+      admin_id: session.user!.id,
+      action: "recruitment.application_delete",
+      entity_type: "recruitment_application",
+      entity_id: parsed.data.id,
+      metadata: { permanent: true },
+    });
+    if (auditError) console.error("[comipro:candidate-delete-audit]", { code: auditError.code ?? "unknown" });
+    return Response.json({ ok: true, auditRecorded: !auditError }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    return error instanceof Error && error.message === "setup"
+      ? apiError("setup", 503)
+      : portalRequestError(error);
   }
 }

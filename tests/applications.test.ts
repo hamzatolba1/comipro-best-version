@@ -20,6 +20,9 @@ test("candidate form normalizes contact details and accepts optional professiona
   const value = applicationSchema.parse(application);
   assert.equal(value.full_name, "Candidate Test");
   assert.equal(value.email, "candidate@example.com");
+  const { email: omitted, ...withoutEmail } = application;
+  void omitted;
+  assert.equal(applicationSchema.parse(withoutEmail).email, "");
   assert.equal(
     applicationSchema.safeParse({ ...application, email: "" }).success,
     true,

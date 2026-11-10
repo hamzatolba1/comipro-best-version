@@ -3,14 +3,22 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardBody } from "@/components/ui/card";
 import { createClient } from "@/lib/supabase/server";
 import { Mail } from "lucide-react";
+import { assertQuerySucceeded } from "@/lib/server/query";
+import { cookies } from "next/headers";
+import { LANGUAGE_COOKIE, languageFromCookie } from "@/i18n/locale";
+import { adminPageText } from "@/i18n/admin-pages";
 
 export default async function AdminEmailLogsPage() {
+  const cookieStore = await cookies();
+  const language = languageFromCookie(cookieStore.get(LANGUAGE_COOKIE)?.value);
+  const t = adminPageText[language];
   const supabase = await createClient();
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("email_logs")
     .select("id, recipient, subject, template, status, created_at")
     .order("created_at", { ascending: false })
     .limit(80);
+  assertQuerySucceeded(error, "admin.email-logs");
 
   return (
     <AdminSimplePage eyebrow="Email Logs" title="Track transactional email delivery." description="The schema supports premium branded email templates, SMTP status, retries, errors, and metadata." icon={<Mail className="h-7 w-7" />}>
@@ -22,7 +30,7 @@ export default async function AdminEmailLogsPage() {
               <h2 className="mt-3 font-black">{email.subject}</h2>
               <p className="mt-1 text-sm text-white/55">{email.recipient} / {email.template}</p>
             </div>
-          )) : <p className="text-sm text-white/60">No email logs yet. Connect SMTP/Resend to begin sending production emails.</p>}
+          )) : <p className="text-sm text-white/60">{t.emailLogsEmpty}</p>}
         </CardBody>
       </Card>
     </AdminSimplePage>

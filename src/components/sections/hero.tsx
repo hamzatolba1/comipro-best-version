@@ -58,8 +58,11 @@ export function Hero() {
                             </Link>
                         </Reveal>
                     </div>
-                    <Link href="/recrutement" className="mt-6 inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-corporate-green/40 px-5 py-3 text-sm font-semibold text-corporate-green hover:bg-corporate-green/10">
-                        <Users size={18} /> Rejoindre COMIPRO <ArrowRight size={16} />
+                    <Link href="/recruitment" data-testid="home-members-cta" className="mt-6 inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-corporate-green/40 px-5 py-3 text-sm font-semibold text-corporate-green hover:bg-corporate-green/10">
+                        <Users size={18} /> {t.hero.joinMembers} <ArrowRight size={16} />
+                    </Link>
+                    <Link href="/recrutement" data-testid="home-careers-cta" className="mt-2 inline-flex min-h-10 items-center justify-center px-4 py-2 text-sm font-semibold text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
+                        {t.hero.careers}
                     </Link>
                 </div>
 

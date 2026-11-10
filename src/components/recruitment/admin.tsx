@@ -1,13 +1,23 @@
 "use client";
 import React from "react";
 import Link from "next/link";
-import { X, ExternalLink, Save, Mail, Upload } from "lucide-react";
+import { X, ExternalLink, Save, Upload } from "lucide-react";
+import { EmailQueue } from "./email-queue";
+import { PromotionMediaModeration } from "./promotion-media-manager";
+import type { Permission } from "@/lib/auth/permissions";
+import { isPlatformAdmin } from "@/lib/auth/roles";
 import {
   type Member,
   type RecruitmentSettings,
   settingsSchema,
 } from "@/lib/recruitment/domain";
+import { defaultSettings } from "@/lib/recruitment/content";
 import { LeadWorkspace, type Summary } from "./dashboard";
+import { useAuth } from "@/components/auth-provider";
+import { ConfirmedDeleteButton } from "@/components/admin/confirmed-delete-button";
+import { membershipText } from "@/lib/recruitment/membership";
+import { AdminPasswordResetButton } from "@/components/admin/password-reset-manager";
+import { adminPasswordText } from "@/i18n/admin-password";
 import {
   RAlert,
   RButton,
@@ -19,12 +29,25 @@ import {
 export function RecruitmentAdmin({
   initialSettings,
   configured,
+  permissions,
+  initialTab,
+  initialMemberId,
 }: {
   initialSettings: RecruitmentSettings;
   configured: boolean;
+  permissions: Permission[];
+  initialTab?: string;
+  initialMemberId?: string;
 }) {
   const { language, setLanguage, t } = useRecruitmentLanguage();
-  const [tab, setTab] = React.useState("members");
+  const { canMembershipUpdate, role } = useAuth();
+  const required: Record<string, Permission> = { members: "members.read", leads: "members.read", analytics: "members.read", content: "opportunities.manage", audit: "members.read", emailQueue: "email.manage", promotionMedia: "members.read" };
+  const available = Object.keys(required).filter((key) =>
+    permissions.includes(required[key]) &&
+    (key !== "promotionMedia" || isPlatformAdmin(role)),
+  );
+  const [selection, setTab] = React.useState(initialTab ?? (available.includes("members") ? "members" : available[0]));
+  const tab = available.includes(selection) ? selection : available[0];
   return (
     <div
       className="recruitment recruitment-admin space-y-7"
@@ -34,18 +57,19 @@ export function RecruitmentAdmin({
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="text-sm text-emerald-300">{t.independent}</p>
-          <h1 className="mt-2 text-3xl font-bold">
-            {initialSettings.platform_name}
-          </h1>
+          <h1 className="mt-2 text-3xl font-bold">{t.networkAdminTitle}</h1>
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-white/65">{t.networkAdminDescription}</p>
         </div>
         <div className="flex gap-3">
-          <Link className="r-secondary" href="/admin/recruitment/applications">Candidatures publiques</Link>
-          <button
-            className="r-secondary"
-            onClick={() => setLanguage(language === "ar" ? "fr" : "ar")}
-          >
-            {language === "ar" ? "FR" : "العربية"}
-          </button>
+          {permissions.includes("recruitment.read") && <Link className="r-secondary" href="/admin/recruitment/applications">{{ en: "Job applications", fr: "Candidatures d’emploi", ar: "طلبات التوظيف" }[language]}</Link>}
+          <Link className="r-secondary" href="/recrutement">{{ en: "Apply to COMIPRO", fr: "Formulaire de candidature", ar: "الترشح" }[language]}</Link>
+          <div className="flex rounded-md border border-border p-1" aria-label={t.language}>
+            {(["en", "fr", "ar"] as const).map((lang) => (
+              <button key={lang} type="button" className="r-secondary !min-h-9 !border-0 !px-3" aria-pressed={language === lang} onClick={() => setLanguage(lang)}>
+                {{ en: "EN", fr: "FR", ar: "العربية" }[lang]}
+              </button>
+            ))}
+          </div>
           <a
             href="/recruitment"
             className="r-secondary"
@@ -73,46 +97,77 @@ export function RecruitmentAdmin({
                 "content",
                 "audit",
                 "emailQueue",
+                "promotionMedia",
               ] as const
-            ).map((v) => (
+            ).filter((v) => available.includes(v)).map((v) => (
               <button
                 key={v}
                 className={`min-h-12 whitespace-nowrap border-b-2 px-4 text-sm font-semibold ${tab === v ? "border-emerald-400 text-emerald-300" : "border-transparent text-white/65"}`}
                 onClick={() => setTab(v)}
               >
-                {v === "members" ? t.memberAdmin : t[v]}
+                  {v === "members"
+                    ? t.memberAdmin
+                    : v === "promotionMedia"
+                      ? language === "ar"
+                        ? "وسائط الأعضاء"
+                        : language === "en" ? "Member media" : "Médias promotionnels"
+                      : t[v]}
               </button>
             ))}
           </nav>
-          {tab === "members" && <MemberApplications />}
-          {tab === "leads" && <LeadWorkspace admin />}
+          {tab === "members" && <MemberApplications canWrite={canMembershipUpdate} initialMemberId={initialMemberId} />}
+          {tab === "leads" && <LeadWorkspace admin limited={!canMembershipUpdate} canWrite={canMembershipUpdate} initialMemberId={initialMemberId} />}
           {tab === "content" && (
             <ContentEditor initial={initialSettings} />
           )}{" "}
           {tab === "analytics" && <RecruitmentAnalytics />}
           {tab === "audit" && <AuditHistory />}
           {tab === "emailQueue" && <EmailQueue />}
+          {tab === "promotionMedia" && <PromotionMediaModeration />}
         </>
       )}
     </div>
   );
 }
-function MemberApplications() {
-  const { t } = useRecruitmentLanguage();
+export function MembershipApprovals() {
+  const { language } = useRecruitmentLanguage();
+  const text = membershipText[language];
+  return (
+    <div className="recruitment recruitment-admin space-y-6" dir={language === "ar" ? "rtl" : "ltr"} lang={language}>
+      <header className="space-y-2">
+        <p className="text-sm font-semibold text-emerald-300">{text.title}</p>
+        <h1 className="text-3xl font-bold">{text.approvalTitle}</h1>
+        <p className="max-w-3xl text-sm leading-6 text-white/65">{text.approvalDescription}</p>
+      </header>
+      <MemberApplications canWrite initialStatus="pending" />
+    </div>
+  );
+}
+
+function MemberApplications({ canWrite, initialStatus, initialMemberId }: { canWrite: boolean; initialStatus?: Member["status"]; initialMemberId?: string }) {
+  const { t, language } = useRecruitmentLanguage();
+  const { role } = useAuth();
+  const deleteCopy = language === "ar"
+    ? { label: "حذف الحساب", title: "حذف حساب العضو نهائيًا؟", description: "سيؤدي ذلك إلى حذف تسجيل الدخول والبيانات المرتبطة به نهائيًا. اكتب البريد الإلكتروني للعضو للتأكيد. إذا كانت هناك جهات إحالة مرتبطة، احذفها أو احتفظ بالحساب عبر الحظر.", confirm: "البريد الإلكتروني للعضو", cancel: "إلغاء", records: "جهات الإحالة" }
+    : language === "fr"
+      ? { label: "Supprimer le compte", title: "Supprimer définitivement le compte membre ?", description: "Cette action supprime définitivement la connexion et les données associées. Saisissez l’e-mail du membre pour confirmer. Si des contacts de parrainage sont liés, supprimez-les d’abord ou bloquez le compte pour conserver son historique.", confirm: "E-mail du membre", cancel: "Annuler", records: "Contacts de parrainage" }
+      : { label: "Delete account", title: "Permanently delete this member account?", description: "This permanently removes the login and associated data. Type the member email to confirm. If referral contacts are linked, erase them first or block the account to preserve its history.", confirm: "Member email", cancel: "Cancel", records: "Referral contacts" };
   const [items, setItems] = React.useState<Member[]>([]);
   const [total, setTotal] = React.useState(0);
   const [page, setPage] = React.useState(1);
   const [search, setSearch] = React.useState("");
+  const [memberStatus] = React.useState<Member["status"] | "">(initialStatus ?? "");
   const [error, setError] = React.useState("");
   const [loading, setLoading] = React.useState(true);
   const [selected, setSelected] = React.useState<Member | null>(null);
   const [revision, setRevision] = React.useState(0);
+  const canDelete = role === "super_admin";
   React.useEffect(() => {
     let active = true;
     const timer = setTimeout(() => {
       setLoading(true);
       recruitmentRequest(
-        `manage?${new URLSearchParams({ admin: "true", view: "members", page: String(page), search })}`,
+        `manage?${new URLSearchParams({ admin: "true", view: "members", page: String(page), search, ...(initialMemberId ? { member: initialMemberId } : {}), ...(memberStatus ? { member_status: memberStatus } : {}) })}`,
       )
         .then((d) => {
           if (active) {
@@ -132,7 +187,17 @@ function MemberApplications() {
       active = false;
       clearTimeout(timer);
     };
-  }, [page, search, revision]);
+  }, [page, search, memberStatus, revision, initialMemberId]);
+  async function deleteMember(member: Member, confirmation: string) {
+    const response = await fetch("/api/admin/users", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: member.user_id, confirmation }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Could not delete the account.");
+    setRevision((value) => value + 1);
+  }
   return (
     <div className="space-y-5">
       <input
@@ -175,7 +240,7 @@ function MemberApplications() {
                   <p className="text-xs font-normal text-white/60">{m.city}</p>
                 </td>
                 <td className="p-4" dir="ltr">
-                  {m.membership_number}
+                  {m.membership_number ?? "-"}
                 </td>
                 <td className="p-4" dir="ltr">
                   {m.phone}
@@ -185,12 +250,28 @@ function MemberApplications() {
                   {new Date(m.created_at).toLocaleDateString()}
                 </td>
                 <td className="p-4">
-                  <button
-                    className="r-secondary"
-                    onClick={() => setSelected(m)}
-                  >
-                    {t.decision}
-                  </button>
+                  <div className="flex flex-wrap gap-2">
+                    <Link className="r-secondary" href={`/admin/recruitment?tab=leads&member=${encodeURIComponent(m.user_id)}`}>
+                      {deleteCopy.records}
+                    </Link>
+                    <button
+                      className="r-secondary"
+                      disabled={!canWrite}
+                      onClick={() => setSelected(m)}
+                    >
+                      {t.decision}
+                    </button>
+                    {canDelete && <ConfirmedDeleteButton
+                      label={deleteCopy.label}
+                      title={`${deleteCopy.title} ${m.full_name}`}
+                      description={deleteCopy.description}
+                      confirmationLabel={deleteCopy.confirm}
+                      confirmationPhrase={m.email}
+                      cancelLabel={deleteCopy.cancel}
+                      onDelete={(confirmation) => deleteMember(m, confirmation)}
+                    />}
+                    {canDelete && <AdminPasswordResetButton userId={m.user_id} name={m.full_name} email={m.email} role="client" accountType={adminPasswordText[language].referralMember} />}
+                  </div>
                 </td>
               </tr>
             ))}
@@ -201,10 +282,17 @@ function MemberApplications() {
             {t.loading}
           </p>
         )}
-        {!loading && !items.length && (
-          <p className="p-8 text-white/60">{t.empty}</p>
+        {!loading && !error && !items.length && (
+          <p className="p-8 text-white/60">
+            {initialStatus === "pending" ? membershipText[language].approvalEmpty : t.empty}
+          </p>
         )}
       </div>
+      {initialStatus === "pending" && !loading && !error && !items.length && (
+        <Link className="r-secondary inline-flex" href="/recruitment/register">
+          {membershipText[language].approvalCta}
+        </Link>
+      )}
       <div className="flex justify-between">
         <button
           className="r-secondary"
@@ -224,7 +312,7 @@ function MemberApplications() {
           {t.next}
         </button>
       </div>
-      {selected && (
+      {selected && canWrite && (
         <MemberDecision
           member={selected}
           close={() => setSelected(null)}
@@ -246,12 +334,14 @@ function MemberDecision({
   close: () => void;
   saved: () => void;
 }) {
-  const { t } = useRecruitmentLanguage();
+  const { t, language } = useRecruitmentLanguage();
+  const approvalText = membershipText[language];
   const ref = React.useRef<HTMLDialogElement>(null);
   const [status, setStatus] = React.useState<Member["status"]>(
     member.status === "pending" ? "active" : member.status,
   );
   const [note, setNote] = React.useState("");
+  const [membershipNumber, setMembershipNumber] = React.useState(member.membership_number ?? "");
   const [verified, setVerified] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
@@ -264,7 +354,7 @@ function MemberDecision({
     try {
       await recruitmentRequest("manage", "PATCH", {
         action: "review",
-        payload: { user_id: member.user_id, status, note, verified },
+        payload: { user_id: member.user_id, expected_status: member.status, status, note, verified, membership_number: membershipNumber },
       });
       saved();
     } catch (e) {
@@ -286,9 +376,26 @@ function MemberDecision({
         </button>
       </div>
       <p className="mb-5 text-sm">
-        {t.membership_number}: {member.membership_number}
+        {t.membership_number}: {member.membership_number ?? "-"}
       </p>
       <form onSubmit={submit} className="space-y-5">
+        {status === "active" && (
+          <>
+            <p className="text-sm text-muted-foreground">{approvalText.assignNumber}</p>
+            <RField label={t.membership_number}>
+              <input
+                className="r-input"
+                value={membershipNumber}
+                onChange={(event) => setMembershipNumber(event.target.value.toUpperCase())}
+                required
+                minLength={3}
+                maxLength={40}
+                pattern="[A-Z0-9-]{3,40}"
+                dir="ltr"
+              />
+            </RField>
+          </>
+        )}
         <RField label={t.status}>
           <select
             className="r-input"
@@ -336,7 +443,22 @@ function MemberDecision({
 }
 function ContentEditor({ initial }: { initial: RecruitmentSettings }) {
   const { t } = useRecruitmentLanguage();
-  const [content, setContent] = React.useState(initial);
+  const [content, setContent] = React.useState<RecruitmentSettings>(() => ({
+    ...defaultSettings,
+    ...initial,
+    headline: { ...defaultSettings.headline, ...initial.headline },
+    description: { ...defaultSettings.description, ...initial.description },
+    question: { ...defaultSettings.question, ...initial.question },
+    cta: { ...defaultSettings.cta, ...initial.cta },
+    thanks: { ...defaultSettings.thanks, ...initial.thanks },
+    consent: { ...defaultSettings.consent, ...initial.consent },
+    privacy: { ...defaultSettings.privacy, ...initial.privacy },
+    options: {
+      products: { ...defaultSettings.options.products, ...initial.options.products },
+      opportunity: { ...defaultSettings.options.opportunity, ...initial.options.opportunity },
+      both: { ...defaultSettings.options.both, ...initial.options.both },
+    },
+  }));
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
   const [notice, setNotice] = React.useState("");
@@ -387,7 +509,6 @@ function ContentEditor({ initial }: { initial: RecruitmentSettings }) {
         {(
           [
             "platform_name",
-            "video_url",
             "image_url",
             "privacy_contact",
             "consent_version",
@@ -404,7 +525,7 @@ function ContentEditor({ initial }: { initial: RecruitmentSettings }) {
                     ? "url"
                     : "text"
               }
-              required={key !== "image_url" && key !== "video_url"}
+              required={key !== "image_url"}
               onChange={(e) =>
                 setContent({ ...content, [key]: e.target.value })
               }
@@ -467,15 +588,15 @@ function ContentEditor({ initial }: { initial: RecruitmentSettings }) {
       ).map((key) => (
         <fieldset key={key} className="border-t border-border pt-6">
           <legend className="px-2 text-base font-semibold">{t[key]}</legend>
-          <div className="grid gap-5 lg:grid-cols-2">
-            {(["fr", "ar"] as const).map((lang) => (
-              <RField key={lang} label={lang === "ar" ? "العربية" : "Français"}>
+          <div className="grid gap-5 lg:grid-cols-3">
+            {(["en", "fr", "ar"] as const).map((lang) => (
+              <RField key={lang} label={{ en: "English", fr: "Français", ar: "العربية" }[lang]}>
                 <textarea
                   className="r-input min-h-28"
                   required
                   maxLength={3000}
                   dir={lang === "ar" ? "rtl" : "ltr"}
-                  value={content[key][lang]}
+                  value={content[key][lang] ?? ""}
                   onChange={(e) =>
                     setContent({
                       ...content,
@@ -491,15 +612,15 @@ function ContentEditor({ initial }: { initial: RecruitmentSettings }) {
       {(["products", "opportunity", "both"] as const).map((key) => (
         <fieldset key={key} className="border-t border-border pt-6">
           <legend className="px-2">{content.options[key].fr}</legend>
-          <div className="grid gap-5 lg:grid-cols-2">
-            {(["fr", "ar"] as const).map((lang) => (
-              <RField key={lang} label={lang === "ar" ? "العربية" : "Français"}>
+          <div className="grid gap-5 lg:grid-cols-3">
+            {(["en", "fr", "ar"] as const).map((lang) => (
+              <RField key={lang} label={{ en: "English", fr: "Français", ar: "العربية" }[lang]}>
                 <input
                   className="r-input"
                   required
                   maxLength={3000}
                   dir={lang === "ar" ? "rtl" : "ltr"}
-                  value={content.options[key][lang]}
+                  value={content.options[key][lang] ?? ""}
                   onChange={(e) =>
                     setContent({
                       ...content,
@@ -708,38 +829,6 @@ function AuditHistory() {
           {t.next}
         </button>
       </div>
-    </div>
-  );
-}
-function EmailQueue() {
-  const { t } = useRecruitmentLanguage();
-  const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState("");
-  const [sent, setSent] = React.useState<number | null>(null);
-  async function process() {
-    setBusy(true);
-    setError("");
-    try {
-      const result = await recruitmentRequest("email", "POST", {});
-      setSent(result.sent);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "failed");
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <div className="space-y-5">
-      <RAlert code={error} />
-      <RButton busy={busy} onClick={process}>
-        <Mail size={16} />
-        {t.emailQueue}
-      </RButton>
-      {sent !== null && (
-        <p role="status">
-          {t.success} {sent}
-        </p>
-      )}
     </div>
   );
 }

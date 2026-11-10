@@ -164,7 +164,7 @@
 .header-mobile-account { display: flex; gap: 12px; padding-top: 18px; }
 .header-mobile-account > a { flex: 1; }
 .site-header :focus-visible { outline: 2px solid #20b870; outline-offset: 4px; }
-@media (min-width: 1280px) {
+@media (min-width: 1440px) {
   .site-header-inner { padding-inline: 32px; gap: 16px; }
   .header-navigation { display: flex; align-items: center; gap: 2px; }
   .header-desktop-actions { display: flex; align-items: center; gap: 10px; }

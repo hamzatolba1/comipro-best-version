@@ -1,5 +1,9 @@
 # Comipro Platform
 
+Current published version and verified launch status: [2026-10-22 recruitment and permissions release](COMIPRO_RECRUITMENT_RELEASE_2026-10-22.md).
+
+Staff access and role assignment: [recruitment permissions guide](docs/recruitment-permissions.md).
+
 Comipro is an integrated services platform that connects companies and individuals with reliable digital and field services through one centralized ordering, payment, tracking, messaging, and support experience.
 
 ## Architecture

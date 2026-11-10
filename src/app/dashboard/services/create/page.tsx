@@ -6,8 +6,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import React, { useState } from "react";
 import { toast } from "sonner";
+import { useLanguage } from "@/i18n/language-context";
+import { dashboardPageText } from "@/i18n/dashboard-pages";
 
 export default function CreateServicePage() {
+    const { language } = useLanguage();
+    const t = dashboardPageText[language].serviceManagement;
     const supabase = createClient();
     const router = useRouter();
     const [saving, setSaving] = useState(false);
@@ -30,14 +34,14 @@ export default function CreateServicePage() {
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!title || !price) {
-            toast.error("Please fill in the required fields");
+            toast.error(t.form.required);
             return;
         }
 
         setSaving(true);
         const { data: { user } } = await supabase.auth.getUser();
         if (!user) {
-            toast.error("Not authenticated");
+            toast.error(t.form.authRequired);
             setSaving(false);
             return;
         }
@@ -55,9 +59,9 @@ export default function CreateServicePage() {
         setSaving(false);
 
         if (error) {
-            toast.error(error.message);
+            toast.error(t.form.createFailed);
         } else {
-            toast.success("Service created successfully!");
+            toast.success(t.form.created);
             router.push("/dashboard/services");
         }
     };
@@ -69,20 +73,20 @@ export default function CreateServicePage() {
                     <ArrowLeft className="w-5 h-5" />
                 </Link>
                 <div>
-                    <h1 className="text-3xl font-bold mb-1">Create New Service</h1>
-                    <p className="text-muted-foreground">Offer a new service to your clients.</p>
+                    <h1 className="text-3xl font-bold mb-1">{t.form.title}</h1>
+                    <p className="text-muted-foreground">{t.form.description}</p>
                 </div>
             </header>
 
             <form onSubmit={handleSubmit} className="bg-white dark:bg-[#1D2027] border border-border/40 rounded-3xl p-8 shadow-sm space-y-6">
                 <div className="space-y-2">
-                    <label className="text-sm font-semibold" htmlFor="title">Service Title <span className="text-red-500">*</span></label>
+                    <label className="text-sm font-semibold" htmlFor="title">{t.form.serviceTitle} <span className="text-red-500">*</span></label>
                     <input 
                         id="title" 
                         type="text" 
                         value={title}
                         onChange={(e) => setTitle(e.target.value)}
-                        placeholder="e.g. Full Stack Web Development"
+                        placeholder={t.form.titlePlaceholder}
                         className="w-full px-4 py-3 bg-background border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-corporate-green transition-shadow" 
                         required
                     />
@@ -90,7 +94,7 @@ export default function CreateServicePage() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                     <div className="space-y-2">
-                        <label className="text-sm font-semibold" htmlFor="price">Price ($) <span className="text-red-500">*</span></label>
+                        <label className="text-sm font-semibold" htmlFor="price">{t.form.price} <span className="text-red-500">*</span></label>
                         <input 
                             id="price" 
                             type="number" 
@@ -104,7 +108,7 @@ export default function CreateServicePage() {
                         />
                     </div>
                     <div className="space-y-2">
-                        <label className="text-sm font-semibold" htmlFor="category">Category</label>
+                        <label className="text-sm font-semibold" htmlFor="category">{t.form.category}</label>
                         <select 
                             id="category" 
                             value={category}
@@ -112,20 +116,20 @@ export default function CreateServicePage() {
                             className="w-full px-4 py-3 bg-background border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-corporate-green appearance-none transition-shadow"
                         >
                             {categories.map((cat) => (
-                                <option key={cat} value={cat}>{cat}</option>
+                                <option key={cat} value={cat}>{t.categoryLabels[cat as keyof typeof t.categoryLabels]}</option>
                             ))}
                         </select>
                     </div>
                 </div>
 
                 <div className="space-y-2">
-                    <label className="text-sm font-semibold" htmlFor="description">Description</label>
+                    <label className="text-sm font-semibold" htmlFor="description">{t.form.descriptionLabel}</label>
                     <textarea 
                         id="description" 
                         value={description}
                         onChange={(e) => setDescription(e.target.value)}
                         rows={5}
-                        placeholder="Describe what's included in your service..."
+                        placeholder={t.form.descriptionPlaceholder}
                         className="w-full px-4 py-3 bg-background border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-corporate-green resize-none transition-shadow" 
                     />
                 </div>
@@ -137,7 +141,7 @@ export default function CreateServicePage() {
                         className="px-6 py-3 bg-corporate-green hover:bg-corporate-green-hover text-white rounded-xl font-semibold transition-all shadow-sm shadow-corporate-green/20 disabled:opacity-70 flex items-center gap-2"
                     >
                         {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-                        Publish Service
+                        {saving ? t.form.publishing : t.form.publish}
                     </button>
                 </div>
             </form>

@@ -63,6 +63,8 @@ test("member validation normalizes unique identifiers and rejects unsafe input",
   const normalized = registrationSchema.parse(member);
   assert.equal(normalized.username, "member_one");
   assert.equal(normalized.membership_number, "MEMBER-001");
+  assert.equal(registrationSchema.parse({ ...member, membership_number: "" }).membership_number, "");
+  assert.equal(registrationSchema.parse(Object.fromEntries(Object.entries(member).filter(([key]) => key !== "membership_number"))).membership_number, "");
   assert.equal(
     registrationSchema.safeParse({ ...member, password: "short" }).success,
     false,

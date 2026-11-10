@@ -1,7 +1,12 @@
 import { requireUserPage } from "@/lib/auth/server";
 import { getPublicServices } from "@/lib/services/dynamic";
 import { SavedServices } from "@/components/dashboard/saved-services";
+import { cookies } from "next/headers";
+import { LANGUAGE_COOKIE, languageFromCookie } from "@/i18n/locale";
+import { dashboardPageText } from "@/i18n/dashboard-pages";
 export default async function SavedPage() {
+  const cookieStore = await cookies();
+  const language = languageFromCookie(cookieStore.get(LANGUAGE_COOKIE)?.value);
   const { user, supabase } = await requireUserPage();
   const { data, error } = await supabase
     .from("saved_services")
@@ -9,7 +14,7 @@ export default async function SavedPage() {
     .eq("user_id", user!.id)
     .order("created_at", { ascending: false });
   if (error)
-    return <p role="alert">Saved services are temporarily unavailable.</p>;
+    return <p role="alert">{dashboardPageText[language].serviceManagement.savedUnavailable}</p>;
   const catalog = await getPublicServices();
   return (
     <SavedServices

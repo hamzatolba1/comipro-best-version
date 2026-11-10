@@ -3,10 +3,12 @@ import {
   guardRecruitment,
   apiError,
 } from "@/lib/recruitment/server";
+import { isPlatformAdmin } from "@/lib/auth/roles";
 export async function POST(request: Request) {
   const guard = await guardRecruitment(request, "media", 5);
   if (guard) return guard;
   const session = await recruitmentSession(true);
+  if (!isPlatformAdmin(session.profile?.role)) return Response.json({ error: "credentials" }, { status: session.user ? 403 : 401 });
   if (session.error) return apiError(session.error, session.status);
   try {
     if (Number(request.headers.get("content-length") ?? 0) > 5_300_000)

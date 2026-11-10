@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { scheduleRecruitmentAccountEmails } from "@/lib/recruitment/email";
+import { requireCapability, portalDatabaseError, portalRequestError } from "@/lib/opportunities/server";
+import { createPrivilegedClient } from "@/lib/supabase/admin";
 import {
   recruitmentSession,
   guardRecruitment,
@@ -19,6 +21,7 @@ const filtersSchema = z.object({
   page: z.coerce.number().int().min(1).max(10000).default(1),
   search: z.string().max(100).default(""),
   status: z.enum(followUpStatuses).optional(),
+  member_status: z.enum(memberStatuses).optional(),
   interest: z.enum(interests).optional(),
   member: z.uuid().optional(),
   country: z.string().max(100).optional(),
@@ -38,7 +41,7 @@ export async function GET(request: Request) {
       Object.fromEntries(new URL(request.url).searchParams),
     );
     const admin = filters.admin === "true";
-    const session = await recruitmentSession(admin);
+    const session = admin ? await requireCapability(filters.view === "settings" ? "opportunities.manage" : "members.read") : await recruitmentSession(false);
     if (session.error) return apiError(session.error, session.status);
     if (["members", "settings", "audit"].includes(filters.view) && !admin)
       return apiError("credentials", 403);
@@ -74,6 +77,10 @@ export async function GET(request: Request) {
           "full_name",
           `%${filters.search.replace(/[%_]/g, "")}%`,
         );
+      if (filters.view === "members" && filters.member)
+        query = query.eq("user_id", filters.member);
+      if (filters.view === "members" && filters.member_status)
+        query = query.eq("status", filters.member_status);
       const { data, error, count } = await query.range(
         (filters.page - 1) * 25,
         filters.page * 25 - 1,
@@ -143,8 +150,8 @@ export async function GET(request: Request) {
       { items: data, total: count, page: filters.page },
       { headers: { "Cache-Control": "no-store" } },
     );
-  } catch {
-    return apiError("invalid");
+  } catch (error) {
+    return portalRequestError(error);
   }
 }
 export async function PATCH(request: Request) {
@@ -158,8 +165,11 @@ export async function PATCH(request: Request) {
       })
       .strict()
       .parse(await readJson(request));
-    const session = await recruitmentSession(body.action !== "follow_up");
-    if (session.error) return apiError(session.error, session.status);
+    const session = await requireCapability(body.action === "settings" ? "opportunities.manage" : "members.update");
+    // A member may update only their own prospects; RLS still checks each target row.
+    const memberSession = session.error && session.status === 403 && body.action === "follow_up" ? await recruitmentSession(false) : session;
+    if (memberSession.error) return apiError(memberSession.error, memberSession.status);
+    const actor = memberSession;
     if (body.action === "follow_up") {
       const payload = z
         .object({
@@ -169,7 +179,7 @@ export async function PATCH(request: Request) {
         })
         .strict()
         .parse(body.payload);
-      const { data, error } = await session.supabase
+      const { data, error } = await actor.supabase
         .from("recruitment_leads")
         .update({ status: payload.status, notes: payload.notes })
         .eq("id", payload.id)
@@ -185,31 +195,30 @@ export async function PATCH(request: Request) {
       const payload = z
         .object({
           user_id: z.uuid(),
+          expected_status: z.enum(memberStatuses),
           status: z.enum(memberStatuses),
           note: z.string().trim().min(3).max(2000),
           verified: z.boolean(),
+          membership_number: z.string().trim().max(40).optional(),
         })
         .strict()
         .parse(body.payload);
       if (payload.status === "active" && !payload.verified)
         return apiError("invalid");
-      const { error } = await session.supabase.rpc("recruitment_review", {
+      const { error } = await actor.supabase.rpc("review_membership_request", {
         member: payload.user_id,
+        expected: payload.expected_status,
         decision: payload.status,
         note: payload.note,
+        member_number: payload.membership_number ?? "",
       });
       if (!error) scheduleRecruitmentAccountEmails();
-      return error ? apiError("failed", 503) : Response.json({ ok: true });
+      return error ? portalDatabaseError(error) : Response.json({ ok: true });
     }
     if (body.action === "settings") {
       const content = settingsSchema.parse(body.payload);
-      const { data, error } = await session.supabase
-        .from("recruitment_settings")
-        .update({ content })
-        .eq("id", true)
-        .select("id")
-        .maybeSingle();
-      return error || !data
+      const { error } = await session.supabase.rpc("save_referral_configuration", { payload: content });
+      return error
         ? apiError("failed", 503)
         : Response.json({ ok: true });
     }
@@ -230,7 +239,47 @@ export async function PATCH(request: Request) {
       erase: body.action === "erase",
     });
     return error ? apiError("failed", 503) : Response.json({ ok: true });
-  } catch {
-    return apiError("invalid");
+  } catch (error) {
+    return portalRequestError(error);
+  }
+}
+
+export async function DELETE(request: Request) {
+  const guard = await guardRecruitment(request, "delete-lead", 10);
+  if (guard) return guard;
+
+  try {
+    const payload = z.object({ id: z.uuid(), confirmation: z.string().trim().min(2).max(120) }).strict().parse(await readJson(request));
+    const admin = await requireCapability("members.update");
+    const memberSession = admin.error ? await recruitmentSession(false) : null;
+    const actor = admin.error ? memberSession : admin;
+    if (!actor || actor.error) return apiError(actor?.error ?? "credentials", actor?.status ?? 401);
+    const ownerId = admin.error ? memberSession?.user?.id : null;
+    const database = createPrivilegedClient();
+    const { data: lead, error: lookupError } = await database
+      .from("recruitment_leads")
+      .select("id,member_id,full_name")
+      .eq("id", payload.id)
+      .maybeSingle();
+    if (lookupError) return apiError("failed", 503);
+    if (!lead || (ownerId && lead.member_id !== ownerId)) return apiError("not_found", 404);
+    if (payload.confirmation !== lead.full_name) return apiError("invalid");
+
+    let deletion = database.from("recruitment_leads").delete().eq("id", lead.id);
+    if (ownerId) deletion = deletion.eq("member_id", ownerId);
+    const { data: deleted, error: deleteError } = await deletion.select("id").maybeSingle();
+    if (deleteError) return apiError("failed", 503);
+    if (!deleted) return apiError("not_found", 404);
+
+    const { error: auditError } = await database.from("recruitment_audit").insert({
+      actor_id: actor.user!.id,
+      action: "lead.deleted",
+      entity_id: lead.id,
+      metadata: { member_id: lead.member_id, actor_scope: ownerId ? "member" : "admin" },
+    });
+    if (auditError) console.error("[comipro:recruitment-delete-audit]", { code: auditError.code ?? "unknown" });
+    return Response.json({ ok: true, auditRecorded: !auditError }, { headers: { "Cache-Control": "private, no-store" } });
+  } catch (error) {
+    return portalRequestError(error);
   }
 }

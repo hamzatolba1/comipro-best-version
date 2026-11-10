@@ -45,12 +45,13 @@ export const applicationSchema = z
         .email()
         .max(254)
         .transform((v) => v.toLowerCase()),
-    ]),
+    ]).default(""),
     city: safeText(2, 100),
     category: z.enum(applicationCategories),
     experience: safeText(0, 4000),
     motivation: safeText(0, 4000),
     consent: z.literal(true),
+    language: z.enum(["fr", "en", "ar"]).default("fr"),
   })
   .strict();
 export const applicationUpdateSchema = z
@@ -73,7 +74,9 @@ export const applicationFiltersSchema = z.object({
 });
 export const applicationConsent =
   "J’accepte que COMIPRO utilise ces informations pour examiner ma candidature et me contacter au sujet de celle-ci. Je peux demander l’accès, la rectification ou la suppression de mes données via la page Contact.";
-export const applicationConsentVersion = "comipro-recruitment-2026-10-14";
+export const applicationConsentArabic = "أوافق على استخدام COMIPRO لهذه المعلومات لمراجعة طلب ترشحي والتواصل معي بشأنه. يمكنني طلب الاطلاع على بياناتي أو تصحيحها أو حذفها عبر صفحة التواصل.";
+export const applicationConsentEnglish = "I agree that COMIPRO may use this information to review my application and contact me about it. I may request access, correction, or deletion of my data through the Contact page.";
+export const applicationConsentVersion = "comipro-recruitment-2026-10-23";
 export type Application = {
   id: string;
   full_name: string;

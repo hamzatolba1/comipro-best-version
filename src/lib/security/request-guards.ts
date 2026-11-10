@@ -5,15 +5,18 @@ export function assertSameOrigin(request: Request) {
 
   const appUrl = process.env.NEXT_PUBLIC_SITE_URL;
   const origin = request.headers.get("origin");
-  const host = request.headers.get("host");
-
+  if (request.headers.get("sec-fetch-site") === "cross-site") {
+    return Response.json({ error: "Request origin is not allowed." }, { status: 403 });
+  }
   if (!origin) return null;
 
-  const allowedOrigins = new Set<string>();
-  if (appUrl) allowedOrigins.add(new URL(appUrl).origin);
-  if (host) {
-    allowedOrigins.add(`https://${host}`);
-    allowedOrigins.add(`http://${host}`);
+  const allowedOrigins = new Set<string>([new URL(request.url).origin]);
+  if (appUrl) {
+    try {
+      allowedOrigins.add(new URL(appUrl).origin);
+    } catch {
+      // A bad optional canonical URL must not disable same-origin protection.
+    }
   }
 
   if (!allowedOrigins.has(origin)) {

@@ -1,10 +1,12 @@
 "use client";
 
 import { useAuth } from "@/components/auth-provider";
+import { WorkspaceSwitch } from "@/components/auth/workspace-switch";
 import { BrandLogo } from "@/components/brand-logo";
 import { useLanguage } from "@/i18n/language-context";
 import { cn } from "@/lib/utils";
 import { useHydrated } from "@/lib/use-hydrated";
+import { workflowNames } from "@/lib/recruitment/membership";
 import {
   AnimatePresence,
   LayoutGroup,
@@ -32,7 +34,8 @@ const navigation = {
   en: [
     "Home",
     "Services",
-    "Recrutement",
+    "Members",
+    workflowNames.en.careers,
     "Solutions",
     "Countries",
     "Process",
@@ -41,7 +44,8 @@ const navigation = {
   fr: [
     "Accueil",
     "Services",
-    "Recrutement",
+    "Membres",
+    workflowNames.fr.careers,
     "Solutions",
     "Pays",
     "Processus",
@@ -50,7 +54,8 @@ const navigation = {
   ar: [
     "الرئيسية",
     "الخدمات",
-    "التوظيف",
+    "الأعضاء",
+    workflowNames.ar.careers,
     "الحلول",
     "البلدان",
     "الخطوات",
@@ -60,6 +65,7 @@ const navigation = {
 const destinations = [
   "/",
   "/services",
+  "/recruitment",
   "/recrutement",
   "/solutions",
   "/countries",
@@ -73,6 +79,12 @@ const accountText = {
     dashboard: "Dashboard",
     language: "Language",
     theme: "Toggle theme",
+    home: "Comipro home",
+    navigation: "Main navigation",
+    mobileNavigation: "Mobile navigation",
+    menuOpen: "Open menu",
+    menuClose: "Close menu",
+    languageNames: { en: "English", fr: "French", ar: "Arabic" },
   },
   fr: {
     login: "Connexion",
@@ -80,6 +92,12 @@ const accountText = {
     dashboard: "Mon espace",
     language: "Langue",
     theme: "Changer de thème",
+    home: "Accueil Comipro",
+    navigation: "Navigation principale",
+    mobileNavigation: "Navigation mobile",
+    menuOpen: "Ouvrir le menu",
+    menuClose: "Fermer le menu",
+    languageNames: { en: "Anglais", fr: "Français", ar: "Arabe" },
   },
   ar: {
     login: "الدخول",
@@ -87,12 +105,18 @@ const accountText = {
     dashboard: "حسابي",
     language: "اللغة",
     theme: "تغيير المظهر",
+    home: "الصفحة الرئيسية لـ Comipro",
+    navigation: "التنقل الرئيسي",
+    mobileNavigation: "قائمة التنقل للجوال",
+    menuOpen: "فتح القائمة",
+    menuClose: "إغلاق القائمة",
+    languageNames: { en: "الإنجليزية", fr: "الفرنسية", ar: "العربية" },
   },
 };
 
 export function Header() {
   const pathname = usePathname();
-  const { user, loading } = useAuth();
+  const { user, loading, canRecruitment } = useAuth();
   const { language, setLanguage } = useLanguage();
   const { resolvedTheme, setTheme } = useTheme();
   const hydrated = useHydrated();
@@ -103,7 +127,9 @@ export function Header() {
   const menuButton = React.useRef<HTMLButtonElement>(null);
   const mobileMenu = React.useRef<HTMLDivElement>(null);
   const open = menu.path === pathname && menu.open;
-  const hidden = pathname.startsWith("/recruitment");
+  const hidden =
+    pathname.startsWith("/recruitment") ||
+    (pathname.startsWith("/admin") && pathname !== "/admin/login");
   const visibleMenu = open && !hidden;
   const copy = accountText[language];
   const isActive = (href: string) =>
@@ -156,12 +182,13 @@ export function Header() {
 
   const LanguageControls = (
     <div className="header-languages" aria-label={copy.language}>
-      {(["en", "fr", "ar"] as const).map((lang) => (
+      {(["fr", "en", "ar"] as const).map((lang) => (
         <button
           key={lang}
           type="button"
+          lang={lang}
           aria-pressed={language === lang}
-          aria-label={{ en: "English", fr: "Français", ar: "العربية" }[lang]}
+          aria-label={copy.languageNames[lang]}
           onClick={() => setLanguage(lang)}
           className={cn("header-language", language === lang && "is-selected")}
         >
@@ -187,10 +214,14 @@ export function Header() {
   );
   const AccountControls =
     user && !loading ? (
-      <Link href="/dashboard" className="header-primary">
-        <LayoutDashboard size={16} />
-        {copy.dashboard}
-      </Link>
+        canRecruitment ? (
+        <WorkspaceSwitch className="header-primary" />
+      ) : (
+        <Link href="/dashboard" className="header-primary">
+          <LayoutDashboard size={16} />
+          {copy.dashboard}
+        </Link>
+      )
     ) : !loading ? (
       <>
         <Link href="/login" className="header-login">
@@ -209,11 +240,11 @@ export function Header() {
   return (
     <header className={cn("site-header", scrolled && "is-scrolled")}>
       <div className="site-header-inner">
-        <Link href="/" className="header-brand" aria-label="Comipro home">
+        <Link href="/" className="header-brand" aria-label={copy.home}>
           <BrandLogo compact />
         </Link>
         <LayoutGroup id="comipro-navigation">
-          <nav className="header-navigation" aria-label="Main navigation">
+          <nav className="header-navigation" aria-label={copy.navigation}>
             {destinations.map((href, index) => (
               <Link
                 key={href}
@@ -250,7 +281,7 @@ export function Header() {
             type="button"
             onClick={() => setOpen(!open)}
             className="header-icon"
-            aria-label={open ? "Close menu" : "Open menu"}
+            aria-label={open ? copy.menuClose : copy.menuOpen}
             aria-expanded={open}
             aria-controls="mobile-navigation"
           >
@@ -266,7 +297,7 @@ export function Header() {
             className="header-mobile-menu"
             role="dialog"
             aria-modal="true"
-            aria-label="Mobile navigation"
+            aria-label={copy.mobileNavigation}
             initial={reducedMotion ? false : { opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
@@ -280,13 +311,13 @@ export function Header() {
                   setOpen(false);
                   menuButton.current?.focus();
                 }}
-                title="Close menu"
-                aria-label="Close navigation"
+                title={copy.menuClose}
+                aria-label={copy.menuClose}
               >
                 <X size={18} />
               </button>
             </div>
-            <nav aria-label="Mobile navigation" className="grid">
+            <nav aria-label={copy.mobileNavigation} className="grid">
               {destinations.map((href, index) => (
                 <Link
                   key={href}

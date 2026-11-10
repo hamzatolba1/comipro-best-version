@@ -4,6 +4,140 @@ import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
 
+test("missing recruitment module installs without unrelated platform migrations", async () => {
+  const db = new PGlite({ extensions: { pgcrypto } });
+  try {
+    await db.exec(`create role anon;create role authenticated;create role service_role bypassrls;
+      create schema auth;create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb);
+      create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
+      grant usage on schema auth to anon,authenticated,service_role;
+      grant execute on function auth.uid() to anon,authenticated,service_role;`);
+    for (const file of [
+      "supabase_schema.sql",
+      "database/migrations/20260722_platform_hardening.sql",
+      "database/migrations/20261013_recruitment.sql",
+      "database/migrations/20261018_recruitment_module_access.sql",
+      "database/migrations/20261015_public_recruitment_applications.sql",
+    ])
+      await db.exec(readFileSync(file, "utf8"));
+    await db.exec(
+      readFileSync(
+        "database/migrations/20261018_recruitment_module_access.sql",
+        "utf8",
+      ),
+    );
+    assert.ok(
+      (
+        await db.query<{ fn: string | null }>(
+          "select to_regprocedure('public.account_enabled(uuid)') as fn",
+        )
+      ).rows[0].fn,
+    );
+    await db.exec("set role anon");
+    assert.equal(
+      (await db.query("select * from recruitment_settings where id=true")).rows
+        .length,
+      1,
+    );
+    await assert.rejects(
+      db.query("select * from recruitment_members"),
+      /permission denied/,
+    );
+    await assert.rejects(
+      db.query("select * from recruitment_applications"),
+      /permission denied/,
+    );
+    await db.exec("reset role;set role authenticated");
+    assert.equal(
+      (await db.query("select * from recruitment_settings where id=true")).rows
+        .length,
+      1,
+    );
+    assert.equal(
+      (
+        await db.query(
+          "update recruitment_settings set content='{}' where id=true returning id",
+        )
+      ).rows.length,
+      0,
+    );
+    assert.equal(
+      (await db.query("select * from recruitment_applications")).rows.length,
+      0,
+    );
+  } finally {
+    await db.close();
+  }
+});
+
+test("duplicate membership numbers do not block a pending membership request", async () => {
+  const db = new PGlite({ extensions: { pgcrypto } });
+  try {
+    await db.exec(`
+      create schema auth;
+      create table auth.users(id uuid primary key, email text, raw_user_meta_data jsonb);
+      create function auth.uid() returns uuid language sql stable as $$
+        select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
+      $$;
+      create table public.recruitment_members(
+        user_id uuid primary key, full_name text, username text unique, city text,
+        phone text, email text, membership_number text unique, language text, status text
+      );
+      create table public.recruitment_email_outbox(member_id uuid, kind text);
+      create function public.portal_registration_enabled() returns boolean language sql as $$ select true $$;
+      create function public.portal_accepts_applications() returns boolean language sql as $$ select true $$;
+      create function public.account_enabled(uuid) returns boolean language sql as $$ select true $$;
+    `);
+    await db.exec(readFileSync("database/migrations/20261029_membership_duplicate_signup.sql", "utf8"));
+    await db.exec(`create trigger membership_test_signup after insert on auth.users
+      for each row execute function public.recruitment_register_from_auth()`);
+
+    await db.query(
+      `insert into auth.users values
+        ('40000000-0000-4000-8000-000000000001','first@example.com',
+          '{"recruitment":{"full_name":"First","username":"first_user","city":"City","phone":"+212600000001","membership_number":"123456"}}'),
+        ('40000000-0000-4000-8000-000000000002','second@example.com',
+          '{"recruitment":{"full_name":"Second","username":"second_user","city":"City","phone":"+212600000002","membership_number":"123456"}}')`,
+    );
+    const registrations = await db.query<{ membership_number: string | null; status: string }>(
+      "select membership_number,status from public.recruitment_members order by username",
+    );
+    assert.deepEqual(registrations.rows, [
+      { membership_number: "123456", status: "pending" },
+      { membership_number: null, status: "pending" },
+    ]);
+    assert.equal((await db.query("select * from public.recruitment_email_outbox")).rows.length, 2);
+
+    await db.exec("alter table auth.users disable trigger membership_test_signup");
+    await db.query("insert into auth.users values($1,$2,'{}')", [
+      "40000000-0000-4000-8000-000000000003",
+      "third@example.com",
+    ]);
+    await db.query(
+      "select set_config('request.jwt.claim.sub',$1,false)",
+      ["40000000-0000-4000-8000-000000000003"],
+    );
+    await db.query(
+      `select public.recruitment_apply($1::jsonb)`,
+      [JSON.stringify({
+        full_name: "Third",
+        username: "third_user",
+        city: "City",
+        phone: "+212600000003",
+        membership_number: "123456",
+        language: "fr",
+      })],
+    );
+    const selfApplied = await db.query<{ membership_number: string | null; status: string }>(
+      "select membership_number,status from public.recruitment_members where user_id=$1",
+      ["40000000-0000-4000-8000-000000000003"],
+    );
+    assert.deepEqual(selfApplied.rows, [{ membership_number: null, status: "pending" }]);
+  } finally {
+    await db.close();
+  }
+});
+
 test("full Comipro schema and new migrations remain compatible", async (t) => {
   const db = new PGlite({ extensions: { pgcrypto } });
   const client = "30000000-0000-4000-8000-000000000001";
@@ -36,15 +170,27 @@ test("full Comipro schema and new migrations remain compatible", async (t) => {
       "database/migrations/20261013_recruitment.sql",
       "database/migrations/20261014_comipro_security_and_recruitment_media.sql",
       "database/migrations/20261015_public_recruitment_applications.sql",
+      "database/migrations/20261018_order_integrity.sql",
+      "database/migrations/20261018_realtime_operations.sql",
+      "database/migrations/20261018_recruitment_module_access.sql",
+      "database/migrations/20261018_release_alignment.sql",
     ])
       await db.exec(readFileSync(file, "utf8"));
+    // Match production's partially installed state and verify repeatable upgrades.
+    await db.exec("drop trigger prevent_client_role_changes on profiles;alter table services drop column image_url;alter table services drop column updated_at;");
+    for (const file of [
+      "database/migrations/20261014_comipro_security_and_recruitment_media.sql",
+      "database/migrations/20261018_order_integrity.sql",
+      "database/migrations/20261018_realtime_operations.sql",
+      "database/migrations/20261018_release_alignment.sql",
+    ]) await db.exec(readFileSync(file, "utf8"));
     // Bootstrap an initial administrator through the database owner, never public signup.
-    await db.exec(
-      "alter table public.profiles disable trigger prevent_client_role_changes",
-    );
     await db.query("update profiles set role='admin' where id=$1", [admin]);
-    await db.exec(
-      "alter table public.profiles enable trigger prevent_client_role_changes",
+    await db.exec("grant select,update on public.profiles to service_role");
+    await as("service_role");
+    await assert.rejects(
+      db.query("update profiles set role='admin' where id=$1", [client]),
+      /Only admins/,
     );
     await t.test(
       "profile insertion cannot bootstrap an administrator",
@@ -99,6 +245,139 @@ test("full Comipro schema and new migrations remain compatible", async (t) => {
         assert.equal(
           (await db.query("select * from notifications")).rows.length,
           2,
+        );
+      },
+    );
+    await t.test(
+      "initial order state and retry keys are protected at the database boundary",
+      async () => {
+        await as("authenticated", client);
+        const longBrief = await db.query<{ id: string }>(
+          "insert into orders(user_id,service_title,requirements,status) values($1,'Website development',$2,'submitted') returning id",
+          [client, "a".repeat(5000)],
+        );
+        assert.equal((await db.query<{ size: number }>(
+          "select length(body) as size from messages where order_id=$1", [longBrief.rows[0].id],
+        )).rows[0].size, 5000);
+        for (const status of ["completed", "payment_approved", "draft"]) {
+          await assert.rejects(
+            db.query("insert into orders(user_id,status) values($1,$2)", [
+              client,
+              status,
+            ]),
+            /invalid_initial_order_state/,
+          );
+        }
+        await assert.rejects(
+          db.query(
+            "insert into orders(user_id,status,payment_status) values($1,'submitted','approved')",
+            [client],
+          ),
+          /invalid_initial_order_state/,
+        );
+        await assert.rejects(
+          db.query(
+            "insert into orders(user_id,status,payment_proof_url) values($1,'submitted','javascript:alert(1)')",
+            [client],
+          ),
+          /invalid_payment_proof_url/,
+        );
+        const key = "40000000-0000-4000-8000-000000000001";
+        await db.query(
+          "insert into orders(user_id,status,request_key) values($1,'submitted',$2)",
+          [client, key],
+        );
+        await assert.rejects(
+          db.query(
+            "insert into orders(user_id,status,request_key) values($1,'submitted',$2)",
+            [client, key],
+          ),
+          /unique constraint/,
+        );
+      },
+    );
+    await t.test(
+      "order transitions enforce roles, legal states, concurrency and atomic history",
+      async () => {
+        await as("authenticated", client);
+        const created = await db.query<{ id: string }>(
+          "insert into orders(user_id,status,service_title) values($1,'submitted','Test project') returning id",
+          [client],
+        );
+        const id = created.rows[0].id;
+        await assert.rejects(
+          db.query("select transition_order($1,'submitted','under_review')", [
+            id,
+          ]),
+          /admin_required/,
+        );
+        await as("authenticated", admin);
+        await assert.rejects(
+          db.query("select transition_order($1,'submitted','completed')", [id]),
+          /invalid_transition/,
+        );
+        await db.query(
+          "select transition_order($1,'submitted','under_review','Review started',true)",
+          [id],
+        );
+        await assert.rejects(
+          db.query("select transition_order($1,'submitted','cancelled')", [id]),
+          /status_conflict/,
+        );
+        await db.query(
+          "select transition_order($1,'under_review','under_review')",
+          [id],
+        );
+        assert.equal(
+          (
+            await db.query(
+              "select * from order_events where order_id=$1 and event_type='status_changed'",
+              [id],
+            )
+          ).rows.length,
+          1,
+        );
+        assert.equal(
+          (
+            await db.query(
+              "select * from notifications where type='order_status' and metadata->>'order_id'=$1",
+              [id],
+            )
+          ).rows.length,
+          1,
+        );
+        await as("postgres");
+        await db.exec(
+          "create function reject_test_notice() returns trigger language plpgsql as $$ begin if new.type='order_status' then raise exception 'simulated_notice_failure'; end if; return new; end $$;create trigger reject_test_notice before insert on notifications for each row execute function reject_test_notice();",
+        );
+        await as("authenticated", admin);
+        await assert.rejects(
+          db.query("select transition_order($1,'under_review','cancelled')", [
+            id,
+          ]),
+          /simulated_notice_failure/,
+        );
+        assert.equal(
+          (
+            await db.query<{ status: string }>(
+              "select status from orders where id=$1",
+              [id],
+            )
+          ).rows[0].status,
+          "under_review",
+        );
+        assert.equal(
+          (
+            await db.query(
+              "select * from order_events where order_id=$1 and event_type='status_changed'",
+              [id],
+            )
+          ).rows.length,
+          1,
+        );
+        await as("postgres");
+        await db.exec(
+          "drop trigger reject_test_notice on notifications;drop function reject_test_notice();",
         );
       },
     );
@@ -267,6 +546,184 @@ test("full Comipro schema and new migrations remain compatible", async (t) => {
             )
           ).rows.length,
           1,
+        );
+      },
+    );
+    await t.test(
+      "two customers and admin exchange persisted messages without cross-account access",
+      async () => {
+        const other = "30000000-0000-4000-8000-000000000003";
+        await as("postgres");
+        await db.query(
+          "insert into auth.users values($1,'second@example.com','{}')",
+          [other],
+        );
+        await as("authenticated", client);
+        const order = (
+          await db.query<{ id: string }>(
+            "insert into orders(user_id,status,service_title) values($1,'submitted','Customer A project') returning id",
+            [client],
+          )
+        ).rows[0].id;
+        const key = "50000000-0000-4000-8000-000000000001";
+        const sent = (
+          await db.query<{ id: string }>(
+            "select (send_order_message($1,'Hello support',$2)).id as id",
+            [order, key],
+          )
+        ).rows[0].id;
+        const retry = (
+          await db.query<{ id: string }>(
+            "select (send_order_message($1,'Hello support',$2)).id as id",
+            [order, key],
+          )
+        ).rows[0].id;
+        assert.equal(sent, retry);
+        await assert.rejects(
+          db.query("select send_order_message($1,'Different content',$2)", [
+            order,
+            key,
+          ]),
+          /message_conflict/,
+        );
+        await assert.rejects(
+          db.query("select send_order_message($1,'   ',gen_random_uuid())", [
+            order,
+          ]),
+          /invalid_message/,
+        );
+        await assert.rejects(
+          db.query("select send_order_message($1,$2,gen_random_uuid())", [
+            order,
+            "x".repeat(5001),
+          ]),
+          /invalid_message/,
+        );
+        await assert.rejects(
+          db.query(
+            "insert into messages(order_id,sender_id,body) values($1,$2,'   ')",
+            [order, client],
+          ),
+          /invalid_message/,
+        );
+        await as("authenticated", other);
+        assert.equal(
+          (await db.query("select * from orders where id=$1", [order])).rows
+            .length,
+          0,
+        );
+        assert.equal(
+          (await db.query("select * from messages where order_id=$1", [order]))
+            .rows.length,
+          0,
+        );
+        assert.equal(
+          (
+            await db.query("select * from order_events where order_id=$1", [
+              order,
+            ])
+          ).rows.length,
+          0,
+        );
+        await assert.rejects(
+          db.query(
+            "select send_order_message($1,'Not my conversation',gen_random_uuid())",
+            [order],
+          ),
+          /conversation_forbidden/,
+        );
+        await assert.rejects(
+          db.query("select mark_order_messages_read($1,$2)", [order, sent]),
+          /conversation_forbidden/,
+        );
+        assert.equal(
+          (
+            await db.query(
+              "select * from order_unread_counts(array[$1]::uuid[])",
+              [order],
+            )
+          ).rows.length,
+          0,
+        );
+        await as("authenticated", admin);
+        assert.equal(
+          (await db.query("select * from messages where id=$1", [sent])).rows
+            .length,
+          1,
+        );
+        assert.equal(
+          (
+            await db.query(
+              "select * from notifications where type='order_message' and metadata->>'message_id'=$1",
+              [sent],
+            )
+          ).rows.length,
+          1,
+        );
+        await db.query("select mark_order_messages_read($1,$2)", [order, sent]);
+        assert.equal(
+          (
+            await db.query(
+              "select * from order_unread_counts(array[$1]::uuid[])",
+              [order],
+            )
+          ).rows.length,
+          0,
+        );
+        const answer = (
+          await db.query<{ id: string }>(
+            "select (send_order_message($1,'We are reviewing your project',gen_random_uuid())).id as id",
+            [order],
+          )
+        ).rows[0].id;
+        await as("authenticated", client);
+        assert.equal(
+          (await db.query("select * from messages where id=$1", [answer])).rows
+            .length,
+          1,
+        );
+        assert.equal(
+          Number(
+            (
+              await db.query<{ unread: number }>(
+                "select * from order_unread_counts(array[$1]::uuid[])",
+                [order],
+              )
+            ).rows[0].unread,
+          ),
+          1,
+        );
+        await db.query("select mark_order_messages_read($1,$2)", [
+          order,
+          answer,
+        ]);
+        assert.equal(
+          (
+            await db.query(
+              "select * from order_unread_counts(array[$1]::uuid[])",
+              [order],
+            )
+          ).rows.length,
+          0,
+        );
+        const legacy = await db.query<{ id: string }>(
+          "insert into messages(order_id,sender_id,body) values($1,$2,'Legacy client send') returning id",
+          [order, client],
+        );
+        const marked = await db.query(
+          "update messages set read=true where id=$1 returning id",
+          [legacy.rows[0].id],
+        );
+        assert.equal(
+          marked.rows.length,
+          0,
+          "senders cannot forge recipient read receipts",
+        );
+        await as("authenticated", other);
+        assert.equal(
+          (await db.query("select * from messages where id=$1", [answer])).rows
+            .length,
+          0,
         );
       },
     );

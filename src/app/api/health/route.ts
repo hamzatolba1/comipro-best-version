@@ -6,17 +6,23 @@ export async function GET() {
 
   try {
     validateEnvironment();
-  } catch (error) {
+  } catch {
     environment = {
       ok: false,
-      error: error instanceof Error ? error.message : "Environment validation failed",
+      error: "Service configuration unavailable",
     };
   }
 
-  return NextResponse.json({
-    ok: true,
-    service: "comipro-platform",
-    time: new Date().toISOString(),
-    environment,
-  });
+  return NextResponse.json(
+    {
+      ok: environment.ok,
+      service: "comipro-platform",
+      time: new Date().toISOString(),
+      environment,
+    },
+    {
+      status: environment.ok ? 200 : 503,
+      headers: { "Cache-Control": "no-store" },
+    },
+  );
 }

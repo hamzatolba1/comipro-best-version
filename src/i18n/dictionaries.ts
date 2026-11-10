@@ -17,7 +17,9 @@ export const dictionaries = {
       title_2: "services in one place.",
       description: "Comipro connects companies and individuals with reliable digital and field services through one centralized ordering, payment, tracking, messaging, and support experience.",
       start: "Explore Services",
-      explore: "How it works"
+      explore: "How it works",
+      joinMembers: "Join Members & Referrals",
+      careers: "Careers & Collaborations"
     },
     problems: {
       badge: "The Challenge",
@@ -149,7 +151,9 @@ export const dictionaries = {
       title_2: "Stratégique.",
       description: "Comipro fournit le plan architectural définitif pour les entreprises modernes. Nous résolvons des défis opérationnels complexes et développons votre empreinte à l'international.",
       start: "Commencer",
-      explore: "Voir la Démo"
+      explore: "Voir la Démo",
+      joinMembers: "Rejoindre les membres",
+      careers: "Carrières & collaborations"
     },
     problems: {
       badge: "Le Défi",
@@ -281,7 +285,9 @@ export const dictionaries = {
       title_2: "استراتيجية العلامة التجارية.",
       description: "توفر كوميبرو المخطط المعماري النهائي للشركات الحديثة. نحن نحل التحديات التشغيلية المعقدة ونوسع نطاق شركتك دولياً.",
       start: "ابدأ الآن",
-      explore: "عرض تجريبي"
+      explore: "عرض تجريبي",
+      joinMembers: "الانضمام إلى الأعضاء",
+      careers: "الوظائف والتعاون المهني"
     },
     problems: {
       badge: "التحديات",

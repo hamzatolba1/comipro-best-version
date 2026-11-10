@@ -1,14 +1,20 @@
+"use client";
+
 import { SimpleDashboardPage } from "@/components/dashboard/simple-dashboard-page";
+import { useLanguage } from "@/i18n/language-context";
+import { dashboardPageText } from "@/i18n/dashboard-pages";
 import { Lock } from "lucide-react";
 
 export default function SecurityPage() {
+    const { language } = useLanguage();
+    const t = dashboardPageText[language].serviceManagement.security;
     return (
         <SimpleDashboardPage
-            eyebrow="Security"
-            title="Password and account security"
-            description="Change your password from the profile page. Supabase Auth protects login sessions and dashboard access."
+            eyebrow={t.eyebrow}
+            title={t.title}
+            description={t.description}
             icon={<Lock className="h-7 w-7" />}
-            actions={[{ label: "Edit profile", href: "/dashboard/profile", primary: true }, { label: "Reset password", href: "/forgot-password" }]}
+            actions={[{ label: t.editProfile, href: "/dashboard/profile", primary: true }, { label: t.resetPassword, href: "/forgot-password" }]}
         />
     );
 }

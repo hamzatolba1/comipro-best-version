@@ -1,5 +1,9 @@
 # Official Logo and Public Recruitment
 
+Current deployed results supersede historical status notes below: see the
+[2026-10-22 release record](../COMIPRO_RECRUITMENT_RELEASE_2026-10-22.md) and
+[staff permissions guide](recruitment-permissions.md).
+
 ## Scope
 
 The supplied PNG is preserved byte-for-byte at `public/brand/comipro-official.png`. `BrandLogo` renders it through `next/image`. The white backing was subsequently removed at the user's request. The user approved white lettering in dark mode: a CSS-clipped duplicate of the original image changes only the lower wordmark's presentation, leaving the green symbol and source PNG unchanged. The image retains its aspect ratio, with only the outer transparent padding cropped by the display container. It is used in navigation, footer, member navigation, administrator sidebar/login, metadata, manifest and the app icon. The old favicon is retained at `public/brand/legacy-favicon-original.ico`; `/favicon.ico` redirects to the official PNG.
@@ -22,10 +26,20 @@ Back up the existing Comipro database and storage separately before changes. Use
 2. `database/migrations/20261013_recruitment.sql`
 3. `database/migrations/20261014_comipro_security_and_recruitment_media.sql`
 4. `database/migrations/20261015_public_recruitment_applications.sql`
+5. `database/migrations/20261018_order_integrity.sql`
+6. `database/migrations/20261018_realtime_operations.sql`
+7. `database/migrations/20261018_recruitment_module_access.sql`
+8. `database/migrations/20261018_release_alignment.sql`
+9. `database/migrations/20261019_recruitment_rbac.sql`
+10. `database/migrations/20261019_public_form_operations.sql`
+11. Deploy the role-aware application, then apply
+    `database/migrations/20261019_owner_bootstrap.sql` only for the explicitly
+    identified existing production owner. Other installations must establish their
+    own verified initial Super Admin through an authorized database operator.
 
 Check the migration history before applying an already installed file. Do not rerun the base schema blindly on an existing deployment. Do not execute the unrelated `20260723_crave_*` migrations.
 
-The new application tables are private under RLS. Anonymous visitors have no table or RPC access; the validated public API alone calls the service-role submission RPC. Authenticated non-admin users cannot read candidates or change statuses. Even admins cannot directly modify rows through a generic table update; the controlled RPC records status/note changes and the actor, with an expected-status check to detect stale updates.
+The application tables are private under RLS. Anonymous visitors have no table or RPC access; the validated public API alone calls the service-role submission RPC. Clients cannot read candidates or change statuses. Recruitment Managers can read candidates; an explicit grant is required for status/notes updates. Platform admins can update recruitment. Even staff cannot directly modify application rows through a generic table update; the controlled RPC records status/note changes and the actor, with an expected-status check to detect stale updates.
 
 ## External Configuration
 
